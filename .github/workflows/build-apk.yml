@@ -7,6 +7,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Calculator-Android-Project
     steps:
       - uses: actions/checkout@v4
 
@@ -18,8 +21,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-
-      - uses: android-actions/setup-android@v3
 
       - name: Install
         run: npm install
@@ -37,7 +38,7 @@ jobs:
         run: npx cap sync android
 
       - name: Build APK
-        working-directory: android
+        working-directory: Calculator-Android-Project/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -45,4 +46,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Calculator-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Calculator-Android-Project/android/app/build/outputs/apk/debug/app-debug.apk
