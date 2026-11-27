@@ -1,0 +1,6 @@
+{
+  "appId": "com.mobasshir.calculator",
+  "appName": "Calculator",
+  "webDir": "www",
+  "android": { "backgroundColor": "#000000" }
+}

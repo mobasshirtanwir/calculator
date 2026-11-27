@@ -1,0 +1,2522 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="manifest" href="manifest.json" />
+    <title>Calculator</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23FF7A1A'/><g stroke='white' stroke-width='5' stroke-linecap='round' fill='none'><path d='M12%2020h12M18%2014v12'/><path d='M40%2020h12'/><path d='M13%2039l10%2010M23%2039l-10%2010'/><path d='M40%2036h12M40%2046h12'/></g></svg>" />
+    <style>
+      :root {
+        --bg: #000;
+        --key: #2c2c2e;
+        --key2: #3f3f44;
+        --op: #e86400;
+        --op-ink: #1a0d00;
+        --op-txt: #ff8a33;
+        --txt: #fff;
+        --mut: #98989f;
+        --line: #1d1d20;
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        color: var(--txt); overflow: hidden;
+        background: radial-gradient(120% 55% at 85% -5%, color-mix(in srgb, var(--op) 16%, transparent), transparent 62%),
+          radial-gradient(90% 50% at 0% 105%, color-mix(in srgb, var(--key2) 55%, transparent), transparent 70%), var(--bg);
+        font-family: "OPPO Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .app { position: relative; height: 100dvh; max-width: 520px; margin: 0 auto; overflow: hidden; }
+      /* the calculator, which scales back while a sheet is open */
+      .calc { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; transform-origin: 50% 30%; will-change: transform;
+        transition: transform calc(.55s * var(--spd)) var(--sheet); }
+      .app.sheet .calc { transform: scale(.96); }
+      .bar { position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; padding: max(10px, env(safe-area-inset-top)) 10px 6px; }
+      .bar h1 { font-size: 17px; font-weight: 600; margin: 0 auto 0 6px; letter-spacing: .2px; }
+      .bar::before { content: ""; position: absolute; inset: 0 0 -22px; z-index: -1; pointer-events: none;
+        -webkit-backdrop-filter: blur(calc(var(--blur) / 2)); backdrop-filter: blur(calc(var(--blur) / 2));
+        -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+      .calc > .bar h1 { font-weight: 500; color: var(--mut); font-size: 15px; }
+      .ic { width: 46px; height: 46px; min-width: 46px; display: grid; place-items: center; background: none; border: 0; color: var(--txt); border-radius: 50%; font-size: 15px; cursor: pointer;
+        transition: transform calc(.3s * var(--spd)) var(--spring); }
+      .ic:active { transform: scale(var(--press)); }
+      .ic.on { color: var(--op-txt); }
+      /* frosted glass with a 1px light edge, brighter top-left */
+      .glass, .k, .sci button, .screen { position: relative; isolation: isolate; }
+      .glass, .k, .sci button { background: var(--key); background: color-mix(in srgb, var(--key) var(--tile), transparent);
+        -webkit-backdrop-filter: blur(calc(var(--blur) / 2)) saturate(160%); backdrop-filter: blur(calc(var(--blur) / 2)) saturate(160%); }
+      .glass::before, .k::before, .sci button::before, .screen::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 1;
+        background: linear-gradient(140deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .1) 35%, rgba(255, 255, 255, .03) 65%, rgba(255, 255, 255, .2));
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+      .pillbar { display: flex; border-radius: 999px; padding: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+      #btnMenu.glass { margin-right: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+      .disp { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 12px 24px 18px; min-height: 120px; }
+      .expr { color: var(--mut); font-size: 24px; font-weight: 300; text-align: right; white-space: nowrap; overflow-x: auto; min-height: 30px; scrollbar-width: none; }
+      .expr::-webkit-scrollbar { display: none; }
+      .res { font-size: clamp(48px, 15vw, 68px); font-weight: 300; letter-spacing: -1px; text-align: right; white-space: nowrap; overflow-x: auto; min-height: 76px; line-height: 1.1; scrollbar-width: none; }
+      .res::-webkit-scrollbar { display: none; }
+      .res.err { color: var(--op-txt); font-size: 40px; }
+      .sci { display: none; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 0 14px 10px; }
+      .sci.on { display: grid; }
+      .sci button { color: var(--txt); border: 0; border-radius: 16px; min-height: 48px; font-size: 15px; font-weight: 300; font-family: inherit; cursor: pointer; }
+      .sci button.deg { color: var(--op-txt); font-weight: 500; }
+      .pad { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: clamp(54px, 9.6dvh, 84px); gap: 12px; padding: 0 14px max(16px, env(safe-area-inset-bottom)); }
+      .k { border: 0; border-radius: 30px; color: var(--txt); font-size: 32px; font-weight: 300; cursor: pointer; font-family: inherit; }
+      .k.f { background: color-mix(in srgb, var(--key2) var(--tile), transparent); font-size: 24px; }
+      .k.op { background: color-mix(in srgb, var(--op) 24%, transparent); color: var(--op-txt); font-weight: 400; }
+      .k.eq { background: var(--op); color: var(--opk, #fff); box-shadow: 0 10px 28px color-mix(in srgb, var(--op) 45%, transparent); }
+      input[type="color"] { padding: 4px; height: 48px; }
+      input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--op); }
+      .k.zero { grid-column: span 2; }
+      /* light spill and the = wave: one overlay each, over the keys */
+      .spill, .wave { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 3; opacity: 0; will-change: transform, opacity; mix-blend-mode: screen; }
+      .spill { z-index: 6; width: 320px; height: 320px; margin: -160px 0 0 -160px;
+        background: radial-gradient(circle, rgba(255, 255, 255, .8), color-mix(in srgb, var(--op) 30%, rgba(255, 255, 255, .22)) 34%, transparent 70%); }
+      .wave { width: 200px; height: 200px; margin: -100px 0 0 -100px; background: radial-gradient(circle, color-mix(in srgb, var(--op) 75%, transparent), color-mix(in srgb, var(--op) 22%, transparent) 45%, transparent 70%); }
+      .spill.go { animation: spill calc(.42s * var(--spd)) ease-out; }
+      .wave.go { animation: wave calc(.75s * var(--spd)) cubic-bezier(.2, .7, .3, 1); }
+      @keyframes spill { from { opacity: var(--glow); transform: translate(var(--sx), var(--sy)) scale(.4); } 35% { opacity: var(--glow); } to { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(calc(.8 + var(--glow) * .6)); } }
+      @keyframes wave { from { opacity: var(--glow); transform: translate(var(--sx), var(--sy)) scale(.3); } 40% { opacity: calc(var(--glow) * .8); } to { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(7); } }
+      /* glass backdrop and sheets */
+      .scrim { position: absolute; inset: 0; z-index: 4; opacity: 0; pointer-events: none; will-change: opacity; background: rgba(0, 0, 0, var(--dim));
+        -webkit-backdrop-filter: blur(calc(var(--blur) / 2)) saturate(150%); backdrop-filter: blur(calc(var(--blur) / 2)) saturate(150%);
+        transition: opacity calc(.45s * var(--spd)) ease; }
+      .app.sheet .scrim { opacity: 1; pointer-events: auto; }
+      .screen { position: absolute; inset: max(14px, env(safe-area-inset-top)) 0 0; border-radius: 30px 30px 0 0; display: flex; flex-direction: column; z-index: 5;
+        transform: translate3d(0, 105%, 0); visibility: hidden; will-change: transform;
+        transition: transform calc(.55s * var(--spd)) var(--sheet), visibility 0s linear calc(.55s * var(--spd)); }
+      .screen.open { transform: none; visibility: visible; transition: transform calc(.55s * var(--spd)) var(--sheet), visibility 0s; }
+      .screen.drag { transition: none; }
+      .screen::after { content: ""; position: absolute; top: 6px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--mut); opacity: .45; pointer-events: none; }
+      .screen > .bar { padding-top: 14px; margin-bottom: -18px; }
+      .screen > .bar + .tabs { margin-top: 18px; }
+      .screen .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 22px 16px max(20px, env(safe-area-inset-bottom)); }
+      .row { display: flex; gap: 10px; align-items: center; }
+      .btn { background: var(--key); color: var(--txt); border: 0; border-radius: 12px; padding: 0 16px; min-height: 48px; font-size: 15px; font-family: inherit; cursor: pointer; }
+      .btn.pri { background: var(--op); color: var(--op-ink); font-weight: 600; }
+      .btn.sm { min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 13px; }
+      .mut { color: var(--mut); font-size: 13px; line-height: 1.5; }
+      .item { background: var(--key); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+      .item h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+      .item p { margin: 0; color: var(--mut); font-size: 13px; white-space: pre-wrap; }
+      .list button { margin-top: 10px; }
+      input, select, textarea { width: 100%; background: var(--key); color: var(--txt); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font-size: 16px; font-family: inherit; min-height: 44px; }
+      textarea { min-height: 120px; resize: vertical; }
+      label { display: block; margin: 12px 0 6px; font-size: 13px; color: var(--mut); }
+      .tabs { display: flex; gap: 8px; padding: 6px 16px 10px; }
+      .tabs button { flex: 1; background: var(--key); border: 0; color: var(--mut); border-radius: 999px; min-height: 48px; font-size: 14px; font-family: inherit; cursor: pointer; }
+      .tabs button.on { background: var(--op); color: var(--op-ink); font-weight: 600; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .thumb { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--key); border: 0; padding: 0; cursor: pointer; }
+      .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; }
+      .thumb span { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 6px; font-size: 10px; padding: 2px 5px; }
+      .del { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; line-height: 1; cursor: pointer; }
+      .out { background: var(--key); border-radius: 14px; padding: 4px 14px; margin-top: 16px; }
+      .out div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .out div:last-child { border: 0; }
+      .out b { font-variant-numeric: tabular-nums; white-space: pre-line; text-align: right; }
+      .grp { margin: 20px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
+      .grp:first-child { margin-top: 4px; }
+      .trow { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 0; }
+      .trow > .go { flex: 1; min-width: 0; display: block; text-align: left; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; padding: 12px 6px 12px 14px; min-height: 48px; }
+      .trow > .go p { white-space: normal; }
+      .item.trow { padding: 0; }
+      .pin { width: 44px; height: 44px; flex: none; border: 0; background: none; color: var(--mut); border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+      .pin[aria-pressed="true"] { color: var(--op-txt); }
+      .pin[aria-pressed="true"] svg { fill: currentColor; }
+      .pin:active { background: var(--key2); }
+      .tsearch { margin-bottom: 12px; }
+      .hist { padding: 10px 2px; border-bottom: 1px solid var(--line); text-align: right; background: none; border-left: 0; border-right: 0; border-top: 0; color: var(--txt); width: 100%; font-family: inherit; cursor: pointer; }
+      .hist small { display: block; color: var(--mut); font-size: 13px; }
+      .hist b { font-size: 20px; font-weight: 500; }
+      .hist i { float: left; font-style: normal; font-size: 12px; color: var(--mut); padding-top: 2px; }
+      .hrow { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+      .hrow .hist { flex: 1; border: 0; min-width: 0; overflow-wrap: anywhere; }
+      .hdel { width: 44px; height: 44px; flex: none; border: 0; background: none; color: var(--mut); border-radius: 50%; font-size: 13px; cursor: pointer; }
+      .hdel:active { background: var(--key); }
+      .viewer { position: absolute; inset: 0; background: #000; z-index: 20; display: none; flex-direction: column; }
+      .viewer.open { display: flex; }
+      .viewer .vwrap { flex: 1; display: grid; place-items: center; padding: 10px; overflow: hidden; }
+      .viewer img, .viewer video { max-width: 100%; max-height: 100%; border-radius: 10px; }
+      .empty { color: var(--mut); font-size: 14px; text-align: center; padding: 40px 10px; }
+      /* vault: category tiles, file lists, viewers */
+      .vused { margin: 2px 2px 14px; } .vused b { display: block; font-size: 34px; font-weight: 300; letter-spacing: -.5px; } .vused span { color: var(--mut); font-size: 13px; }
+      .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .tile { border: 0; border-radius: 22px; padding: 14px; min-height: 104px; text-align: left; color: var(--txt); font-family: inherit; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
+        transition: transform calc(.3s * var(--spd)) var(--spring); }
+      .tile:active { transform: scale(.96); }
+      .tile i { font-style: normal; font-size: 26px; } .tile b { font-size: 15px; font-weight: 600; } .tile small { color: var(--mut); font-size: 12px; }
+      .vtools { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; } .vtools input { flex: 1 1 140px; width: auto; } .vtools select { width: auto; flex: none; }
+      .thumb .ico, .fr .fi { display: grid; place-items: center; font-size: 30px; width: 100%; height: 100%; }
+      .thumb .nm { left: 0; right: 0; bottom: 0; border-radius: 0; font-size: 11px; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+      .thumb.sel, .fr.sel { outline: 2px solid var(--op); outline-offset: -2px; }
+      .thumb.sel::after, .fr.sel::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--op); color: var(--op-ink); font-size: 13px; display: grid; place-items: center; }
+      .fr { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; margin-bottom: 8px; border: 0; border-radius: 14px; background: var(--key); color: var(--txt); text-align: left; font-family: inherit; cursor: pointer; }
+      .fr .fi { width: 48px; height: 48px; flex: none; border-radius: 10px; overflow: hidden; background: var(--key2); font-size: 22px; } .fr .fi img { width: 100%; height: 100%; object-fit: cover; }
+      .fr div { min-width: 0; flex: 1; } .fr b { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fr small { color: var(--mut); font-size: 12px; }
+      .selbar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; margin-top: 10px; border-radius: 18px; }
+      .selbar select { width: auto; flex: 1 1 120px; }
+      .viewer .vwrap { touch-action: none; position: relative; }
+      .viewer .vwrap img { transform-origin: center; will-change: transform; user-select: none; -webkit-user-drag: none; }
+      .viewer audio { width: 100%; }
+      .viewer object { width: 100%; height: 100%; border: 0; border-radius: 10px; background: #fff; }
+      .vdoc { width: 100%; height: 100%; overflow: auto; touch-action: pan-x pan-y; background: var(--key); border-radius: 12px; padding: 12px; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; align-self: stretch; }
+      .vdoc table { border-collapse: collapse; white-space: nowrap; font-size: 13px; } .vdoc td { border: 1px solid var(--line); padding: 4px 8px; }
+      .vinfo { text-align: center; display: grid; gap: 6px; justify-items: center; } .vinfo i { font-style: normal; font-size: 64px; } .vinfo b { font-size: 16px; overflow-wrap: anywhere; }
+      .vfall { color: var(--mut); padding: 30px; text-align: center; }
+      .cover { position: fixed; inset: 0; z-index: 999; background: #000; display: none; } .cover.on { display: block; }
+      /* motion and liquid glass */
+      :root { --press: .92; --spring: cubic-bezier(.34, 1.56, .64, 1); --sheet: cubic-bezier(.2, .9, .25, 1.1); --glow: .75; --blur: 28px; --mix: 80%; --tile: 62%; --dim: .28; --spd: 1; }
+      /* elastic press: quick squash, overshooting spring back */
+      .k, .sci button { will-change: transform; transition: transform calc(.42s * var(--spd)) var(--spring); }
+      .k:active, .sci button:active { transform: scale(var(--press)); transition: transform calc(.07s * var(--spd)) ease-out; }
+      .screen { background: color-mix(in srgb, var(--bg) var(--mix), transparent);
+        -webkit-backdrop-filter: blur(var(--blur)) saturate(180%); backdrop-filter: blur(var(--blur)) saturate(180%);
+        box-shadow: 0 -12px 40px rgba(0, 0, 0, .35); }
+      .res.tick { animation: tick calc(.26s * var(--spd)) var(--spring); transform-origin: right center; }
+      @keyframes tick { from { opacity: .35; transform: translateY(8px) scale(.97); } }
+      html.lg body { background: linear-gradient(125deg, #1b2a6b, #6a2c91, #0f6b7a, #3a1f6e, #1b2a6b); background-size: 300% 300%; animation: lgbg calc(20s * var(--spd)) ease-in-out infinite; }
+      @keyframes lgbg { 50% { background-position: 100% 50%; } }
+      html.lg .btn, html.lg .item, html.lg .out, html.lg input, html.lg select, html.lg textarea, html.lg .tabs button {
+        -webkit-backdrop-filter: blur(calc(var(--blur) / 2)) saturate(160%); backdrop-filter: blur(calc(var(--blur) / 2)) saturate(160%);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 1px rgba(255, 255, 255, .08); }
+      /* privacy cover: a frosted blur instead of a black screen */
+      .cover { background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(40px) saturate(140%); backdrop-filter: blur(40px) saturate(140%); }
+      /* small glass sheet (forgot code) */
+      .screen.x-small { top: auto; max-height: 86dvh; }
+      .x-qc { margin-top: 8px; }
+      .x-lock { color: var(--op-txt); font-variant-numeric: tabular-nums; }
+      .x-sub { margin: 22px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
+      .x-sub:first-child { margin-top: 4px; }
+      .x-gobtn { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+      /* tool results: a highlighted row and a sub-heading row */
+      .out div.x-hi b, .out div.x-hi span { color: var(--op-txt); font-weight: 600; }
+      .out div.x-oh { padding-top: 16px; font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
+      /* Classic mode: flat keys, no glass edge or frost */
+      html.x-classic .k, html.x-classic .sci button { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--key); border-radius: 14px; box-shadow: none; }
+      html.x-classic .k::before, html.x-classic .sci button::before { display: none; }
+      html.x-classic .k.f { background: var(--key2); }
+      html.x-classic .k.op { background: var(--key2); }
+      html.x-classic .k.eq { background: var(--op); box-shadow: none; }
+      /* liquid-glass category tiles: tinted frost, moving light spill in the category colour, elastic tap */
+      .tile.glass { overflow: hidden; background: linear-gradient(145deg, color-mix(in srgb, var(--c, var(--op)) 26%, transparent), transparent 72%), color-mix(in srgb, var(--key) var(--tile), transparent);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, .22), 0 6px 30px color-mix(in srgb, var(--c, var(--op)) calc(var(--glow) * 22%), transparent); }
+      .tile::after { content: ""; position: absolute; inset: -45%; z-index: 0; pointer-events: none; opacity: var(--glow); mix-blend-mode: screen; filter: blur(16px);
+        background: radial-gradient(32% 32% at 30% 30%, color-mix(in srgb, var(--c, var(--op)) 75%, transparent), transparent 70%),
+          radial-gradient(26% 26% at 72% 68%, color-mix(in srgb, var(--c2, #fff) 45%, transparent), transparent 70%);
+        animation: x-drift calc(9s * var(--spd)) ease-in-out var(--d, 0s) infinite alternate; }
+      .tile > * { position: relative; z-index: 2; }
+      .tile i { filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--c, var(--op)) 60%, transparent)); }
+      @keyframes x-drift { 0% { transform: translate(-14%, -10%) rotate(0deg); } 50% { transform: translate(12%, 6%) rotate(35deg); } 100% { transform: translate(-4%, 14%) rotate(-25deg); } }
+      .x-boing { animation: x-boing calc(.55s * var(--spd)) linear; }
+      /* rows are wide, so they squash less than tiles and keys */
+      .item.x-boing, .btn.x-boing, .tabs button.x-boing { --bk: .35; }
+      @keyframes x-boing { 0% { transform: scale(1); } 22% { transform: scale(calc(1 - (1 - var(--press)) * var(--bk, 1))); } 52% { transform: scale(calc(1 + (1 - var(--press)) * var(--bk, 1) * .5)); } 78% { transform: scale(calc(1 - (1 - var(--press)) * var(--bk, 1) * .2)); } 100% { transform: scale(1); } }
+      /* closing a category: shrink back into the tile, a spring wind-up then a fade */
+      .x-out { animation: x-out calc(.42s * var(--spd)) cubic-bezier(.36, -0.5, .6, 1) forwards; transform-origin: var(--ox, 50%) var(--oy, 0%); pointer-events: none; }
+      @keyframes x-out { to { opacity: 0; transform: scale(.5) translateY(12px); } }
+      /* a category opens as its own glass view, springing out of its tile */
+      #vCat.glass, #paneNotes.glass { border-radius: 24px; padding: 12px; min-height: 60dvh;
+        background: linear-gradient(170deg, color-mix(in srgb, var(--c, var(--op)) calc(var(--glow) * 24%), transparent), transparent 55%), color-mix(in srgb, var(--key) calc(var(--tile) * .5), transparent); }
+      .x-in { animation: x-in calc(.6s * var(--spd)) var(--spring) backwards; transform-origin: var(--ox, 50%) var(--oy, 0%); }
+      @keyframes x-in { from { opacity: 0; transform: scale(.84) translateY(16px); } }
+      html.noanim *, html.noanim *::before, html.noanim *::after { transition: none !important; animation: none !important; }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div class="cover" id="cover"></div>
+    <div class="app" id="top">
+     <div class="calc" id="calc">
+      <div class="bar">
+        <button class="ic glass" id="btnMenu" aria-label="Tools menu">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+        </button>
+        <h1>Calculator</h1>
+        <div class="pillbar glass">
+          <button class="ic" id="btnSci" aria-label="Scientific keys">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 16c2 0 2-12 5-12s2 7 4 7 3-3 5-3" /></svg>
+          </button>
+          <button class="ic" id="btnHist" aria-label="History">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7" /><path d="M10 6v4l3 2" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="disp">
+        <div class="expr" id="expr"></div>
+        <div class="res" id="res">0</div>
+      </div>
+
+      <div class="sci" id="sci">
+        <button class="deg" data-k="deg" id="degBtn">DEG</button>
+        <button data-k="sin(">sin</button>
+        <button data-k="cos(">cos</button>
+        <button data-k="tan(">tan</button>
+        <button data-k="log(">log</button>
+        <button data-k="ln(">ln</button>
+        <button data-k="√(">√</button>
+        <button data-k="²">x²</button>
+        <button data-k="^">x^y</button>
+        <button data-k="!">n!</button>
+        <button data-k="π">π</button>
+        <button data-k="e">e</button>
+      </div>
+
+      <div class="pad" id="pad">
+        <button class="k f" data-k="(">(</button>
+        <button class="k f" data-k=")">)</button>
+        <button class="k f" data-k="#">#</button>
+        <button class="k f" data-k="back">⌫</button>
+        <button class="k f" data-k="ac">AC</button>
+        <button class="k f" data-k="neg">+/−</button>
+        <button class="k f" data-k="%">%</button>
+        <button class="k op" data-k="÷">÷</button>
+        <button class="k" data-k="7">7</button>
+        <button class="k" data-k="8">8</button>
+        <button class="k" data-k="9">9</button>
+        <button class="k op" data-k="×">×</button>
+        <button class="k" data-k="4">4</button>
+        <button class="k" data-k="5">5</button>
+        <button class="k" data-k="6">6</button>
+        <button class="k op" data-k="−">−</button>
+        <button class="k" data-k="1">1</button>
+        <button class="k" data-k="2">2</button>
+        <button class="k" data-k="3">3</button>
+        <button class="k op" data-k="+">+</button>
+        <button class="k zero" data-k="0">0</button>
+        <button class="k" data-k=".">.</button>
+        <button class="k op eq" data-k="=">=</button>
+      </div>
+      <div class="wave" id="wave"></div>
+     </div>
+     <div class="scrim" id="scrim"></div>
+     <div class="spill" id="spill"></div>
+
+      <!-- history -->
+      <section class="screen" id="scHist" aria-label="History">
+        <div class="bar">
+          <button class="ic" data-close="scHist" aria-label="Close">✕</button>
+          <h1>History</h1>
+          <button class="ic" id="histClear" aria-label="Clear history" style="width:auto;padding:0 12px;border-radius:12px;font-size:14px">Clear</button>
+        </div>
+        <div class="body" id="histList"></div>
+      </section>
+
+      <!-- set code -->
+      <section class="screen" id="scSet" aria-label="Set code">
+        <div class="bar">
+          <button class="ic" data-close="scSet" aria-label="Close">✕</button>
+          <h1>Set new code</h1>
+        </div>
+        <div class="body">
+          <p class="mut">Choose a 4 to 8 digit code. It is the only way back in, so keep it in mind.</p>
+          <label for="c1">New code</label>
+          <input id="c1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" />
+          <label for="c2">Confirm code</label>
+          <input id="c2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" />
+          <label for="sq">Security question</label>
+          <select id="sq" class="x-qsel" data-custom="sqc"></select>
+          <input id="sqc" class="x-qc" placeholder="Write your own question" autocomplete="off" maxlength="120" style="display:none" aria-label="Custom question" />
+          <label for="sa">Answer</label>
+          <input id="sa" type="password" autocomplete="off" maxlength="120" />
+          <p class="mut">If you forget the code, this answer lets you set a new one. Capitals and spaces at the ends don't matter.</p>
+          <p class="mut" id="setMsg" style="min-height:20px"></p>
+          <button class="btn pri" id="setSave" style="width:100%">Save code</button>
+        </div>
+      </section>
+
+      <!-- vault -->
+      <section class="screen" id="scVault" aria-label="Vault">
+        <div class="bar">
+          <button class="ic" id="vBack" aria-label="Back to vault" style="display:none">‹</button>
+          <h1 id="vTitle" style="margin-left:14px">Vault</h1>
+          <button class="ic" id="btnVSet" aria-label="Vault settings">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" /></svg>
+          </button>
+          <button class="ic" id="btnLock" aria-label="Lock">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="12" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 016 0V9" /></svg>
+          </button>
+        </div>
+        <div class="body" id="vBody">
+          <p class="mut" id="previewNote" style="display:none">Preview mode: open the link in your browser to save permanently.</p>
+          <input id="fileIn" type="file" accept="*/*" multiple style="position:absolute;width:1px;height:1px;opacity:0;padding:0;min-height:0" />
+          <div id="vHome">
+            <div class="vused"><b id="vUsed">0 B</b><span id="vUsedN">Vault storage used</span></div>
+            <p class="mut" id="vAlert" style="display:none"></p>
+            <div class="row" style="margin-bottom:14px">
+              <label for="fileIn" class="btn pri" style="display:inline-flex;align-items:center;margin:0">Add files</label>
+              <button class="btn" id="vNewF">New folder</button>
+            </div>
+            <p class="mut" id="vMsg" style="min-height:0"></p>
+            <div class="tiles" id="vTiles"></div>
+          </div>
+          <div id="vCat" class="glass" style="display:none">
+            <div class="vtools">
+              <input id="vQ" type="search" placeholder="Search" aria-label="Search files" />
+              <select id="vSort" aria-label="Sort"><option value="date">Newest</option><option value="name">Name</option><option value="size">Size</option></select>
+            </div>
+            <div class="vtools">
+              <label for="fileIn" class="btn sm pri" style="display:inline-flex;align-items:center;margin:0">Add</label>
+              <button class="btn sm" id="vMode">List view</button>
+              <button class="btn sm" id="vSel">Select</button>
+              <button class="btn sm" id="vDelF" style="display:none">Delete folder</button>
+            </div>
+            <div id="fileGrid"></div>
+            <p class="empty" id="fileEmpty">No files yet.</p>
+            <div class="selbar glass" id="vSelBar" style="display:none">
+              <span class="mut" id="vSelN" style="margin:0 4px"></span>
+              <button class="btn sm" id="vAll">All</button>
+              <button class="btn sm" id="vDl">Download</button>
+              <button class="btn sm" id="vRen">Rename</button>
+              <button class="btn sm" id="vDel">Delete</button>
+              <select id="vMove" aria-label="Move to"></select>
+            </div>
+          </div>
+          <div id="vSet" style="display:none">
+            <button class="btn x-gobtn" id="vPriv"><span>Privacy</span><span class="mut">Code, question, auto-lock, history ›</span></button>
+            <label for="vNt">Notifications (optional reminder while the vault is left unlocked)</label>
+            <select id="vNt"><option value="0">Off</option><option value="1">On</option></select>
+            <label for="vBg">Keep unlocked in background</label>
+            <select id="vBg"><option value="0">Off – lock when the app is hidden</option><option value="1">On</option></select>
+            <div class="out"><div><span>Wrong code attempts</span><b id="vAtt">0</b></div><div><span>Last wrong attempt</span><b id="vAttT">—</b></div></div>
+            <div class="row" style="margin-top:10px"><button class="btn" id="vAttR">Reset counter</button></div>
+            <p class="mut" style="margin-top:12px">Files are encrypted on this device with a key protected by your code.</p>
+          </div>
+          <div id="paneNotes" class="glass" style="display:none">
+            <div class="row" style="margin-bottom:12px">
+              <button class="btn pri" id="noteNew">New note</button>
+            </div>
+            <div id="noteEdit" style="display:none">
+              <input id="noteTitle" placeholder="Title" />
+              <textarea id="noteBody" placeholder="Note"></textarea>
+              <div class="row" style="margin-top:10px">
+                <button class="btn pri" id="noteSave">Save</button>
+                <button class="btn" id="noteCancel">Cancel</button>
+              </div>
+            </div>
+            <div id="noteList"></div>
+          </div>
+        </div>
+        <div class="viewer" id="viewer">
+          <div class="bar"><button class="ic" id="viewClose" aria-label="Close">✕</button><h1 id="viewName" style="font-weight:400;font-size:14px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0"></h1>
+            <button class="ic" id="viewDl" aria-label="Download to device"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 3v10M6 9l4 4 4-4M4 16h12" /></svg></button></div>
+          <div class="vwrap" id="viewWrap"></div>
+        </div>
+      </section>
+
+      <!-- vault privacy: only opened from inside the unlocked vault's settings -->
+      <section class="screen" id="scPriv" aria-label="Privacy">
+        <div class="bar">
+          <button class="ic" data-close="scPriv" aria-label="Back">✕</button>
+          <h1>Privacy</h1>
+        </div>
+        <div class="body">
+          <h2 class="x-sub">Secret code</h2>
+          <input id="vc0" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Current code" aria-label="Current code" />
+          <input id="vc1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="New code, 4 to 8 digits" aria-label="New code" style="margin-top:8px" />
+          <input id="vc2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Confirm new code" aria-label="Confirm new code" style="margin-top:8px" />
+          <p class="mut" id="vcMsg" style="min-height:20px"></p>
+          <button class="btn pri" id="vcSave" style="width:100%">Change code</button>
+          <h2 class="x-sub">Security question</h2>
+          <p class="mut" id="pqNow"></p>
+          <select id="pq" class="x-qsel" data-custom="pqc" aria-label="Security question"></select>
+          <input id="pqc" class="x-qc" placeholder="Write your own question" autocomplete="off" maxlength="120" style="display:none" aria-label="Custom question" />
+          <input id="pa" type="password" autocomplete="off" maxlength="120" placeholder="Answer" aria-label="Answer" style="margin-top:8px" />
+          <p class="mut" id="pqMsg" style="min-height:20px"></p>
+          <button class="btn pri" id="pqSave" style="width:100%">Save question</button>
+          <h2 class="x-sub">Locking</h2>
+          <label for="vAL">Auto-lock vault after</label>
+          <select id="vAL"><option value="0">Immediately (on leaving)</option><option value="30">30 s idle</option><option value="60">1 min idle</option><option value="300">5 min idle</option></select>
+          <label for="vHide">Hide vault preview when the app goes to background</label>
+          <select id="vHide"><option value="1">On – blur the screen</option><option value="0">Off</option></select>
+          <h2 class="x-sub">Calculator</h2>
+          <label for="pHist">Calculator history</label>
+          <select id="pHist"><option value="1">On</option><option value="0">Off – don't keep calculations</option></select>
+          <h2 class="x-sub">Danger zone</h2>
+          <button class="btn" id="vWipe" style="width:100%;color:var(--op-txt)">Wipe all vault data</button>
+          <p class="mut" style="margin-top:8px">Erases every file, note, folder, the code and the security question. Asks twice.</p>
+        </div>
+      </section>
+
+      <!-- forgot code: appears after 3 wrong #code#= attempts in a row -->
+      <section class="screen x-small" id="scForgot" aria-label="Forgot code">
+        <div class="bar">
+          <button class="ic" data-close="scForgot" aria-label="Close">✕</button>
+          <h1>Forgot code?</h1>
+        </div>
+        <div class="body">
+          <div id="fAsk">
+            <p class="mut">Answer your security question to set a new code.</p>
+            <label for="fa" id="fQ"></label>
+            <input id="fa" type="password" autocomplete="off" maxlength="120" placeholder="Answer" />
+            <p class="mut" id="fMsg" style="min-height:20px"></p>
+            <button class="btn pri" id="fCheck" style="width:100%">Continue</button>
+          </div>
+          <div id="fNew" style="display:none">
+            <label for="f1">New code</label>
+            <input id="f1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="4 to 8 digits" />
+            <label for="f2">Confirm code</label>
+            <input id="f2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" />
+            <label for="fq">New security question (optional)</label>
+            <select id="fq" class="x-qsel" data-custom="fqc" data-keep="1"></select>
+            <input id="fqc" class="x-qc" placeholder="Write your own question" autocomplete="off" maxlength="120" style="display:none" aria-label="Custom question" />
+            <input id="fa2" type="password" autocomplete="off" maxlength="120" placeholder="New answer" aria-label="New answer" style="margin-top:8px;display:none" />
+            <p class="mut" id="fMsg2" style="min-height:20px"></p>
+            <button class="btn pri" id="fSave" style="width:100%">Save and open</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- tools menu -->
+      <section class="screen" id="scMenu" aria-label="Menu">
+        <div class="bar">
+          <button class="ic" data-close="scMenu" aria-label="Close">✕</button>
+          <h1>Menu</h1>
+        </div>
+        <div class="body" id="menuList"></div>
+      </section>
+
+      <!-- all tools, with search and pins -->
+      <section class="screen" id="scTools" aria-label="Tools">
+        <div class="bar">
+          <button class="ic" data-close="scTools" aria-label="Back">✕</button>
+          <h1>Tools</h1>
+        </div>
+        <div class="body">
+          <input class="tsearch" id="toolSearch" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off" />
+          <div id="toolsList"></div>
+          <p class="empty" id="toolsNone" style="display:none">No tools found</p>
+        </div>
+      </section>
+
+      <!-- a tool -->
+      <section class="screen" id="scTool" aria-label="Tool">
+        <div class="bar">
+          <button class="ic" data-close="scTool" aria-label="Back">✕</button>
+          <h1 id="toolTitle">Tool</h1>
+        </div>
+        <div class="body">
+          <div id="toolForm"></div>
+          <div id="graphBox" style="display:none;margin-top:16px">
+            <canvas id="graph" style="width:100%;height:min(62vh,420px);display:block;background:var(--key);border-radius:14px;touch-action:none;cursor:grab" aria-label="Graph of the functions"></canvas>
+            <div class="row" style="margin-top:10px">
+              <button class="btn sm" data-z="1.5" aria-label="Zoom in">+</button>
+              <button class="btn sm" data-z="0.6667" aria-label="Zoom out">−</button>
+              <button class="btn sm" data-z="0">Reset</button>
+            </div>
+          </div>
+          <div class="out" id="toolOut"></div>
+          <p class="mut" id="toolNote" style="margin-top:12px"></p>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      "use strict";
+      var $ = function (id) { return document.getElementById(id); };
+      /* haptics: one helper for the whole app; settings set HAP.on and HAP.k (strength) */
+      var HAP = { on: true, k: 1 };
+      function haptic(type) {
+        if (!HAP.on || !navigator.vibrate) return;
+        var p = type === "error" ? [30, 40, 30] : [type === "medium" ? 20 : 10];
+        try { navigator.vibrate(p.map(function (x, i) { return i % 2 ? x : Math.round(x * HAP.k); })); } catch (e) {}
+      }
+      /* sheets: glass backdrop, calculator scales back, back button / Esc / scrim / swipe-down close the top one */
+      var depth = 0, skipPop = 0;
+      /* a sheet may step back inside itself first (the vault's category view); returns true when it did */
+      var subClose = {};
+      function subBack(s) { return !!(s && subClose[s.id] && subClose[s.id]()); }
+      function sync() { $("top").classList.toggle("sheet", !!document.querySelector(".screen.open")); }
+      function topSheet() { var s = document.querySelectorAll(".screen.open"); return s[s.length - 1]; }
+      function open(id) {
+        var el = $(id);
+        if (el.classList.contains("open")) return;
+        el.parentNode.appendChild(el); /* newest sheet on top */
+        void el.offsetWidth;
+        el.classList.add("open"); sync(); haptic("medium");
+        if (skipPop) wantPush.push(id); else push(id);
+      }
+      var wantPush = [];
+      function push(id) { try { history.pushState({ sheet: id }, ""); depth++; } catch (e) {} }
+      function close(id, fromPop) {
+        var el = $(id);
+        if (!el.classList.contains("open")) return;
+        el.classList.remove("open"); el.style.transform = ""; sync(); haptic("medium");
+        if (id === "scVault" && typeof lock === "function" && unlocked) lock();
+        if (!fromPop && depth > 0) { depth--; skipPop++; try { history.back(); } catch (e) { skipPop--; } }
+      }
+      function closeTop() { var s = topSheet(); if (s && !subBack(s)) close(s.id); return !!s; }
+      window.addEventListener("popstate", function () {
+        if (skipPop) { skipPop--; if (!skipPop) wantPush.splice(0).forEach(function (id) { if ($(id).classList.contains("open")) push(id); }); return; }
+        var s = topSheet();
+        if (s) { depth = Math.max(0, depth - 1); if (subBack(s)) push(s.id); else close(s.id, true); }
+      });
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-close]");
+        if (b) close(b.getAttribute("data-close"));
+        else if (e.target.id === "scrim") closeTop();
+      });
+      (function () {
+        var sh = null, y0 = 0, dy = 0, t0 = 0;
+        document.addEventListener("touchstart", function (e) {
+          var s = e.target.closest(".screen.open");
+          sh = null;
+          if (!s || s !== topSheet() || e.touches.length > 1 || e.target.closest("input, select, textarea, canvas, .viewer")) return;
+          var body = e.target.closest(".body");
+          if (body && body.scrollTop > 0) return;
+          sh = s; y0 = e.touches[0].clientY; dy = 0; t0 = Date.now();
+        }, { passive: true });
+        document.addEventListener("touchmove", function (e) {
+          if (!sh) return;
+          dy = e.touches[0].clientY - y0;
+          if (dy <= 0) { sh.classList.remove("drag"); sh.style.transform = ""; return; }
+          if (e.cancelable) e.preventDefault();
+          sh.classList.add("drag");
+          sh.style.transform = "translate3d(0," + dy + "px,0)";
+        }, { passive: false });
+        document.addEventListener("touchend", function () {
+          if (!sh) return;
+          var s = sh; sh = null;
+          s.classList.remove("drag");
+          if ((dy > 110 || (dy > 40 && dy / (Date.now() - t0) > 0.6)) && !subBack(s)) close(s.id);
+          else s.style.transform = "";
+        });
+      })();
+
+      /* ---------- number formatting ---------- */
+      function fmt(n) {
+        if (typeof n !== "number" || !isFinite(n)) return "Error";
+        if (n === 0) return "0";
+        var a = Math.abs(n);
+        if (a >= 1e12 || a < 1e-9) return n.toExponential(6).replace(/\.?0+e/, "e");
+        if (DP !== null) return n.toFixed(DP);
+        var s = parseFloat(n.toPrecision(12)).toString();
+        return s;
+      }
+
+      /* ---------- parser: + - × ÷ ^ ! % ² functions ---------- */
+      var DEG = true, X = null, DP = null;
+      function evaluate(src) {
+        var s = String(src).replace(/\s+/g, "");
+        var i = 0, lastPct = false;
+        function err() { throw new Error("bad"); }
+        function peek() { return s[i]; }
+        function eat(t) { if (s.substr(i, t.length) === t) { i += t.length; return true; } return false; }
+        function expr() {
+          var v = term();
+          for (;;) {
+            if (eat("+")) { var p = lastPct, r = term(); v = v + (lastPct ? v * r : r); lastPct = false; }
+            else if (eat("−") || eat("-")) { var r2 = term(); v = v - (lastPct ? v * r2 : r2); lastPct = false; }
+            else break;
+          }
+          return v;
+        }
+        function term() {
+          var v = unary();
+          for (;;) {
+            if (eat("×") || eat("*")) v = v * unary();
+            else if (eat("÷") || eat("/")) v = v / unary();
+            else if (/[0-9(πe√sctlx]/.test(peek() || "") && /[0-9)!²%πex]/.test(s[i - 1] || "")) v = v * unary();
+            else break;
+          }
+          return v;
+        }
+        function unary() {
+          if (eat("−") || eat("-")) return -unary();
+          if (eat("+")) return unary();
+          return power();
+        }
+        function power() {
+          var b = postfix();
+          if (eat("^")) return Math.pow(b, unary());
+          return b;
+        }
+        function postfix() {
+          var v = primary();
+          for (;;) {
+            if (eat("²")) { v = v * v; lastPct = false; }
+            else if (eat("!")) { v = fact(v); lastPct = false; }
+            else if (eat("%")) { v = v / 100; lastPct = true; }
+            else break;
+          }
+          return v;
+        }
+        function fact(n) {
+          if (n < 0 || n > 170 || Math.floor(n) !== n) err();
+          var r = 1;
+          for (var k = 2; k <= n; k++) r *= k;
+          return r;
+        }
+        function trig(f, x) {
+          var y = DEG ? (x * Math.PI) / 180 : x;
+          var v = f(y);
+          return Math.abs(v) < 1e-12 ? 0 : parseFloat(v.toPrecision(12));
+        }
+        function primary() {
+          lastPct = false;
+          var m = /^\d*\.?\d+/.exec(s.slice(i));
+          if (m) { i += m[0].length; return parseFloat(m[0]); }
+          if (eat("π")) return Math.PI;
+          if (eat("e")) return Math.E;
+          if (X !== null && eat("x")) return X;
+          if (eat("(")) { var v = expr(); if (!eat(")")) { if (i < s.length) err(); } return v; }
+          if (eat("√")) return Math.sqrt(unary());
+          if (eat("sin(")) return trig(Math.sin, closeArg());
+          if (eat("cos(")) return trig(Math.cos, closeArg());
+          if (eat("tan(")) return trig(Math.tan, closeArg());
+          if (eat("log(")) return Math.log10(closeArg());
+          if (eat("ln(")) return Math.log(closeArg());
+          err();
+        }
+        function closeArg() { var v = expr(); eat(")"); return v; }
+        if (!s.length) return 0;
+        var out = expr();
+        if (i < s.length) err();
+        if (!isFinite(out)) throw new Error("bad");
+        return out;
+      }
+
+      /* ---------- calculator state ---------- */
+      var expr = "", done = false, calcHist = [];
+      var exprEl = $("expr"), resEl = $("res");
+      function show(preview) {
+        exprEl.textContent = expr;
+        exprEl.scrollLeft = exprEl.scrollWidth;
+        if (done) return;
+        resEl.classList.remove("err");
+        if (!expr.trim() || /#/.test(expr)) { resEl.textContent = expr.trim() ? "" : "0"; return; }
+        try { resEl.textContent = fmt(evaluate(expr)); } catch (e) { resEl.textContent = ""; }
+        resEl.scrollLeft = resEl.scrollWidth;
+      }
+      /* drafts: unfinished input is saved on AC, after 3 s idle, or when the app is hidden; never with "#" */
+      var pend = null, idleT = 0;
+      function draft() {
+        clearTimeout(idleT);
+        var t = expr.trim();
+        if (done || !t || t.indexOf("#") >= 0) return;
+        var r = "";
+        try { r = fmt(evaluate(t)); } catch (e) {}
+        if (r === "Error" || r === t) r = "";
+        if (pend && calcHist.indexOf(pend) >= 0) {
+          if (pend.e === t) return;
+          calcHist.splice(calcHist.indexOf(pend), 1);
+        } else if (calcHist[0] && calcHist[0].e === t) return;
+        pend = { e: t, r: r, t: Date.now() };
+        calcHist.unshift(pend);
+        calcHist = calcHist.slice(0, 300);
+        saveHist();
+      }
+      function typed() { clearTimeout(idleT); if (!expr.trim()) pend = null; else idleT = setTimeout(draft, 3000); }
+      document.addEventListener("visibilitychange", function () { if (document.hidden) draft(); });
+      window.addEventListener("pagehide", draft);
+      function ins(ch) {
+        if (done) {
+          done = false;
+          if (/[0-9.πe(#]/.test(ch[0]) || ch.length > 1) expr = "";
+        }
+        expr += ch;
+        show(); typed();
+      }
+      function back() {
+        done = false;
+        var m = /(sin\(|cos\(|tan\(|log\(|ln\(|√\()$/.exec(expr);
+        expr = m ? expr.slice(0, -m[0].length) : expr.slice(0, -1);
+        show(); typed();
+      }
+      function neg() {
+        done = false;
+        var m = /\(-(\d*\.?\d+)\)$/.exec(expr);
+        if (m) expr = expr.slice(0, -m[0].length) + m[1];
+        else {
+          var n = /(\d*\.?\d+)$/.exec(expr);
+          if (n) expr = expr.slice(0, -n[0].length) + "(-" + n[0] + ")";
+          else expr += "(-";
+        }
+        show(); typed();
+      }
+      function fail() {
+        haptic("error");
+        done = true;
+        resEl.textContent = "Error";
+        resEl.classList.add("err");
+      }
+      function equals() {
+        var t = expr.trim();
+        if (!t) return;
+        var m = /^#(\d+)#$/.exec(t);
+        if (m) { secret(m[1]); return; }
+        if (t.indexOf("#") >= 0) { fail(); return; }
+        var v;
+        try { v = evaluate(t); } catch (e) { fail(); return; }
+        var out = fmt(v);
+        if (out === "Error") { fail(); return; }
+        clearTimeout(idleT);
+        if (pend) { calcHist = calcHist.filter(function (x) { return x !== pend; }); pend = null; }
+        calcHist.unshift({ e: t, r: out, t: Date.now() });
+        calcHist = calcHist.slice(0, 300);
+        saveHist();
+        exprEl.textContent = t + " =";
+        resEl.textContent = out;
+        resEl.classList.remove("err");
+        expr = out;
+        done = true;
+      }
+      $("pad").addEventListener("click", function (e) {
+        var b = e.target.closest("button[data-k]");
+        if (!b) return;
+        var k = b.getAttribute("data-k");
+        if (k === "ac") { draft(); pend = null; expr = ""; done = false; resEl.classList.remove("err"); show(); }
+        else if (k === "back") back();
+        else if (k === "neg") neg();
+        else if (k === "=") equals();
+        else ins(k);
+      });
+      $("sci").addEventListener("click", function (e) {
+        var b = e.target.closest("button[data-k]");
+        if (!b) return;
+        var k = b.getAttribute("data-k");
+        if (k === "deg") { DEG = !DEG; $("degBtn").textContent = DEG ? "DEG" : "RAD"; show(); }
+        else ins(k);
+      });
+      $("btnSci").addEventListener("click", function () {
+        $("sci").classList.toggle("on");
+        this.classList.toggle("on");
+      });
+      document.addEventListener("keydown", function (e) {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+        var k = e.key;
+        if (/^[0-9.()%^!#]$/.test(k)) ins(k);
+        else if (k === "+") ins("+");
+        else if (k === "-") ins("−");
+        else if (k === "*") ins("×");
+        else if (k === "/") { e.preventDefault(); ins("÷"); }
+        else if (k === "Enter" || k === "=") { e.preventDefault(); equals(); }
+        else if (k === "Backspace") back();
+        else if (k === "Escape" && closeTop()) return;
+        else if (k === "Escape") { draft(); pend = null; expr = ""; done = false; show(); }
+      });
+
+      /* ---------- history drawer ---------- */
+      function drawHist() {
+        var w = $("histList");
+        w.innerHTML = "";
+        if (!calcHist.length) { w.innerHTML = '<p class="empty">No calculations yet.</p>'; return; }
+        var day = function (d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+        var now = new Date(), t0 = day(now), last = null;
+        calcHist.forEach(function (h) {
+          var d = h.t ? new Date(h.t) : null, k = d ? day(d) : 0;
+          var lab = !d ? "Earlier" : k === t0 ? "Today" : t0 - k < 1.5 * 864e5 ? "Yesterday"
+            : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+          if (lab !== last) {
+            var g = document.createElement("h2");
+            g.className = "grp"; g.textContent = lab; last = lab;
+            w.appendChild(g);
+          }
+          var row = document.createElement("div");
+          row.className = "hrow";
+          row.innerHTML = '<button class="hist"><i></i><small></small><b></b></button><button class="hdel">✕</button>';
+          var b = row.firstChild;
+          b.children[0].textContent = d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+          b.children[1].textContent = h.r ? h.e + " =" : "";
+          b.children[2].textContent = h.r || h.e;
+          row.lastChild.setAttribute("aria-label", "Delete " + h.e);
+          b.addEventListener("click", function () {
+            done = false;
+            pend = null;
+            expr = h.r || h.e;
+            show();
+            close("scHist");
+          });
+          row.lastChild.addEventListener("click", function () {
+            calcHist = calcHist.filter(function (x) { return x !== h; });
+            saveHist(); drawHist();
+          });
+          w.appendChild(row);
+        });
+      }
+      $("btnHist").addEventListener("click", function () { drawHist(); open("scHist"); });
+      $("histClear").addEventListener("click", function () {
+        if (calcHist.length && confirm("Clear all history?")) { calcHist = []; saveHist(); drawHist(); }
+      });
+      show();
+    </script>
+    <script>
+      "use strict";
+      /* ---------- storage (falls back to memory) ---------- */
+      var LS = null, mem = {};
+      try { localStorage.setItem("_t", "1"); localStorage.removeItem("_t"); LS = localStorage; } catch (e) { LS = null; }
+      function get(k) { try { if (LS) return JSON.parse(LS.getItem(k)); } catch (e) {} return mem[k] === undefined ? null : mem[k]; }
+      function put(k, v) { try { if (LS) { LS.setItem(k, JSON.stringify(v)); return true; } } catch (e) {} mem[k] = v; return false; }
+      function histOff() { return get("calc.ho") === 1; }
+      function saveHist() { if (histOff()) { calcHist = []; pend = null; } put("calc.hist", calcHist); }
+      calcHist = get("calc.hist") || [];
+
+      var db = null, memFiles = [];
+      function openDB() {
+        return new Promise(function (res) {
+          try {
+            var r = indexedDB.open("calc-store", 2);
+            r.onupgradeneeded = function () {
+              var d = r.result;
+              if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" });
+              if (!d.objectStoreNames.contains("chunks")) d.createObjectStore("chunks", { keyPath: "k" });
+            };
+            r.onsuccess = function () { db = r.result; res(); };
+            r.onerror = function () { db = null; res(); };
+          } catch (e) { db = null; res(); }
+        });
+      }
+      var dbReady = openDB();
+      function tx(mode, fn) {
+        return new Promise(function (res, rej) {
+          try {
+            var t = db.transaction(["files", "chunks"], mode), out = fn(t.objectStore("files"), t.objectStore("chunks"));
+            t.oncomplete = function () { res(out && out.result); };
+            t.onerror = t.onabort = function () { rej(t.error); };
+          } catch (e) { rej(e); }
+        });
+      }
+
+      /* ---------- encryption: a random AES-GCM key, wrapped by a PBKDF2 key from the code ---------- */
+      var SUB = window.crypto && crypto.subtle, KEY = null, RAW = null;
+      function b64(u) { u = new Uint8Array(u); var s = ""; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
+      function ub(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+      function rnd(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+      function kek(code, salt) {
+        return SUB.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]).then(function (k) {
+          return SUB.deriveKey({ name: "PBKDF2", salt: salt, iterations: 150000, hash: "SHA-256" }, k, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+        });
+      }
+      function wrap(code, raw, slot) {
+        var s = rnd(16), iv = rnd(12);
+        return kek(code, s).then(function (k) { return SUB.encrypt({ name: "AES-GCM", iv: iv }, k, raw); })
+          .then(function (w) { put(slot || "calc.vk", { s: b64(s), iv: b64(iv), w: b64(w) }); });
+      }
+      /* the vault key, opened with the security answer instead of the code (for "Forgot code?") */
+      function unwrapWith(secretStr, slot) {
+        var v = get(slot);
+        if (!SUB || !v) return Promise.resolve(null);
+        return kek(secretStr, ub(v.s)).then(function (k) { return SUB.decrypt({ name: "AES-GCM", iv: ub(v.iv) }, k, ub(v.w)); })
+          .then(function (raw) { return new Uint8Array(raw); }, function () { return null; });
+      }
+      function unwrapKey(code) {
+        KEY = RAW = null;
+        if (!SUB) return Promise.resolve();
+        var v = get("calc.vk");
+        var p = v ? kek(code, ub(v.s)).then(function (k) { return SUB.decrypt({ name: "AES-GCM", iv: ub(v.iv) }, k, ub(v.w)); })
+          : (function (raw) { return wrap(code, raw).then(function () { return raw; }); })(rnd(32));
+        return p.then(function (raw) { RAW = raw; return SUB.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); })
+          .then(function (k) { KEY = k; }).catch(function () { KEY = RAW = null; });
+      }
+      function enc(buf) { var iv = rnd(12); return SUB.encrypt({ name: "AES-GCM", iv: iv }, KEY, buf).then(function (d) { return { iv: iv, d: d }; }); }
+      function dec(r) { return SUB.decrypt({ name: "AES-GCM", iv: r.iv }, KEY, r.d); }
+
+      /* ---------- vault files: encrypted metadata + 2 MB encrypted chunks; memory only in preview mode ---------- */
+      var CH = 2097152, FILES = [], persist = false;
+      function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+      function rng(id) { return IDBKeyRange.bound(id + ":", id + ":\uffff"); }
+      function saveMeta(m) {
+        if (!persist) return Promise.resolve();
+        return enc(new TextEncoder().encode(JSON.stringify(m))).then(function (r) { r.id = m.id; return tx("readwrite", function (s) { s.put(r); }); });
+      }
+      function loadFiles() {
+        if (!persist) { FILES = memFiles; return Promise.resolve(); }
+        return tx("readonly", function (s) { return s.getAll(); }).then(function (rs) {
+          return Promise.all(rs.filter(function (r) { return r.d; }).map(function (r) {
+            return dec(r).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); }).catch(function () { return null; });
+          })).then(function (ms) {
+            FILES = ms.filter(Boolean);
+            /* files saved by the old vault (plain blobs) are encrypted on first unlock */
+            return rs.filter(function (r) { return r.blob; }).reduce(function (p, r) {
+              return p.then(function () { return addFile(r.blob, r.name, r.type); }).then(function () { return tx("readwrite", function (s) { s.delete(r.id); }); });
+            }, Promise.resolve());
+          });
+        }).catch(function () { FILES = []; });
+      }
+      function addFile(b, name, type, cat) {
+        name = name || "file"; type = type || b.type || "";
+        var m = { id: uid(), name: name, type: type, size: b.size, date: Date.now(), cat: cat || catOf(name, type), n: Math.max(1, Math.ceil(b.size / CH)) };
+        if (!persist) { m.blob = b; FILES.push(m); return Promise.resolve(m); }
+        var i = 0;
+        function next() {
+          if (i >= m.n) return saveMeta(m);
+          var k = i++;
+          return new Response(b.slice(k * CH, (k + 1) * CH)).arrayBuffer().then(enc).then(function (r) {
+            r.k = m.id + ":" + k; return tx("readwrite", function (s, c) { c.put(r); });
+          }).then(next);
+        }
+        return next().then(function () { FILES.push(m); return m; }, function (e) {
+          tx("readwrite", function (s, c) { c.delete(rng(m.id)); }).catch(function () {}); throw e;
+        });
+      }
+      function getBlob(m) {
+        if (m.blob) return Promise.resolve(m.blob);
+        return tx("readonly", function (s, c) { return c.getAll(rng(m.id)); }).then(function (cs) {
+          cs.sort(function (a, b) { return +a.k.split(":")[1] - +b.k.split(":")[1]; });
+          return Promise.all(cs.map(dec)).then(function (parts) { return new Blob(parts, { type: m.type }); });
+        });
+      }
+      function delFile(m) {
+        var i = FILES.indexOf(m); if (i >= 0) FILES.splice(i, 1);
+        if (URLS[m.id]) { URL.revokeObjectURL(URLS[m.id]); delete URLS[m.id]; }
+        return persist ? tx("readwrite", function (s, c) { s.delete(m.id); c.delete(rng(m.id)); }).catch(function () {}) : Promise.resolve();
+      }
+
+      /* ---------- code hashing ---------- */
+      function hash(str) {
+        var salted = "calc::" + str + "::v1";
+        try {
+          if (window.crypto && crypto.subtle) {
+            return crypto.subtle.digest("SHA-256", new TextEncoder().encode(salted)).then(function (b) {
+              return Array.from(new Uint8Array(b)).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+            }).catch(function () { return fallback(salted); });
+          }
+        } catch (e) {}
+        return Promise.resolve(fallback(salted));
+      }
+      function fallback(s) {
+        var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+        for (var i = 0; i < s.length; i++) {
+          var c = s.charCodeAt(i);
+          h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return "f" + (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16);
+      }
+
+      /* ---------- security question: the answer is kept only as a salted hash, like the code ---------- */
+      var QS = ["What was the name of your first school?", "Who was your favourite teacher?", "In which city were you born?", "What was your first phone?", "What is your best friend's name?"];
+      function norm(s) { return String(s || "").trim().toLowerCase(); }
+      Array.prototype.forEach.call(document.querySelectorAll(".x-qsel"), function (sel) {
+        var c = $(sel.getAttribute("data-custom")), opts = (sel.getAttribute("data-keep") ? [["keep", "Keep current question"]] : [])
+          .concat(QS.map(function (q, i) { return [String(i), q]; }), [["custom", "Custom question…"]]);
+        opts.forEach(function (o) { var e = document.createElement("option"); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
+        sel.addEventListener("change", function () {
+          c.style.display = sel.value === "custom" ? "" : "none";
+          if (sel.id === "fq") $("fa2").style.display = sel.value === "keep" ? "none" : "";
+        });
+      });
+      function qText(id) { var sel = $(id); return sel.value === "custom" ? $(sel.getAttribute("data-custom")).value.trim() : sel.value === "keep" ? "" : QS[+sel.value] || ""; }
+      function qReset(id) { var sel = $(id); sel.selectedIndex = 0; $(sel.getAttribute("data-custom")).value = ""; sel.dispatchEvent(new Event("change")); }
+      /* saves the question and the answer's hash, plus a copy of the vault key opened by the answer, so a reset keeps the files */
+      function saveQ(q, ans) {
+        var a = norm(ans);
+        return hash(a).then(function (h) {
+          put("calc.q", { q: q, h: h });
+          return RAW ? wrap(a, RAW, "calc.vq").catch(function () {}) : null;
+        });
+      }
+
+      function resetCalc() { expr = ""; done = false; resEl.classList.remove("err"); show(); }
+      function secret(digits) {
+        var saved = get("calc.k");
+        if (!saved && digits === "0000") {
+          resetCalc();
+          $("c1").value = ""; $("c2").value = ""; $("sa").value = ""; qReset("sq"); $("setMsg").textContent = "";
+          open("scSet");
+          return;
+        }
+        if (!saved) { fail(); return; }
+        if (!/^\d{4,8}$/.test(digits)) { wrong(); return; }
+        hash(digits).then(function (h) {
+          if (h === saved) { put("calc.wr", 0); put("calc.rl", { n: 0 }); resetCalc(); unwrapKey(digits).then(openVault); }
+          else wrong();
+        });
+      }
+      /* a wrong #code#=: "Error" as usual; from the 3rd in a row, the Forgot code sheet too */
+      function wrong() {
+        var a = get("calc.va") || { n: 0 }; put("calc.va", { n: a.n + 1, t: Date.now() });
+        var n = (+get("calc.wr") || 0) + 1; put("calc.wr", n);
+        fail();
+        if (n >= 3 && get("calc.q")) openForgot();
+      }
+      $("setSave").addEventListener("click", function () {
+        var a = $("c1").value.trim(), b = $("c2").value.trim(), msg = $("setMsg"), q = qText("sq"), ans = norm($("sa").value);
+        if (!/^\d{4,8}$/.test(a)) { msg.textContent = "Use 4 to 8 digits."; return; }
+        if (a !== b) { msg.textContent = "The codes do not match."; return; }
+        if (!q) { msg.textContent = "Write your custom question."; return; }
+        if (!ans) { msg.textContent = "Type an answer to the security question."; return; }
+        hash(a).then(function (h) {
+          put("calc.k", h);
+          put("calc.vk", null); put("calc.vq", null); put("calc.wr", 0); put("calc.rl", { n: 0 });
+          close("scSet");
+          $("sa").value = "";
+          return unwrapKey(a).then(function () { return saveQ(q, ans); }).then(openVault);
+        });
+      });
+
+      /* ---------- forgot code: security question, 5 wrong answers lock it for 5 minutes ---------- */
+      var fTimer = 0, fAns = "";
+      function openForgot() {
+        var q = get("calc.q"); if (!q) return;
+        fAns = "";
+        $("fQ").textContent = q.q; $("fa").value = ""; $("fMsg").textContent = ""; $("fMsg").classList.remove("x-lock");
+        $("fAsk").style.display = ""; $("fNew").style.display = "none";
+        open("scForgot");
+        fLockTick();
+      }
+      function fLockTick() {
+        clearTimeout(fTimer);
+        var r = get("calc.rl") || { n: 0 }, left = (r.until || 0) - Date.now(), m = $("fMsg");
+        $("fa").disabled = $("fCheck").disabled = left > 0;
+        if (left > 0) {
+          var s = Math.ceil(left / 1000);
+          m.classList.add("x-lock");
+          m.textContent = "Too many wrong answers. Try again in " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + ".";
+          if ($("scForgot").classList.contains("open")) fTimer = setTimeout(fLockTick, 1000);
+        } else if (r.until) { put("calc.rl", { n: 0 }); m.textContent = ""; m.classList.remove("x-lock"); }
+      }
+      $("fCheck").addEventListener("click", function () {
+        var q = get("calc.q"), a = norm($("fa").value), r = get("calc.rl") || { n: 0 };
+        if (!q || (r.until || 0) > Date.now()) return;
+        if (!a) { $("fMsg").textContent = "Type your answer."; return; }
+        hash(a).then(function (h) {
+          if (h === q.h) {
+            put("calc.rl", { n: 0 }); fAns = a;
+            $("fAsk").style.display = "none"; $("fNew").style.display = "";
+            $("f1").value = $("f2").value = $("fa2").value = ""; qReset("fq"); $("fMsg2").textContent = "";
+            $("f1").focus();
+            return;
+          }
+          var n = (r.n || 0) + 1;
+          $("fa").value = "";
+          if (n >= 5) { put("calc.rl", { n: 0, until: Date.now() + 300000 }); fLockTick(); }
+          else { put("calc.rl", { n: n }); $("fMsg").textContent = "That answer doesn't match. " + (5 - n) + (5 - n === 1 ? " try" : " tries") + " left."; }
+        });
+      });
+      $("fSave").addEventListener("click", function () {
+        var c = $("f1").value.trim(), c2 = $("f2").value.trim(), msg = $("fMsg2"), keep = $("fq").value === "keep", nq = qText("fq"), na = norm($("fa2").value);
+        if (!fAns) return;
+        if (!/^\d{4,8}$/.test(c)) { msg.textContent = "Use 4 to 8 digits."; return; }
+        if (c !== c2) { msg.textContent = "The codes do not match."; return; }
+        if (!keep && (!nq || !na)) { msg.textContent = "Add the new question and its answer, or keep the current one."; return; }
+        msg.textContent = "Saving…";
+        unwrapWith(fAns, "calc.vq").then(function (raw) {
+          return hash(c).then(function (h) {
+            put("calc.k", h);
+            if (raw) return wrap(c, raw);
+            put("calc.vk", null); /* no key copy from the answer: the vault starts a fresh key */
+          });
+        }).then(function () { return unwrapKey(c); }).then(function () {
+          return keep ? (RAW && !get("calc.vq") ? wrap(fAns, RAW, "calc.vq") : null) : saveQ(nq, na);
+        }).then(function () {
+          fAns = ""; put("calc.wr", 0); put("calc.rl", { n: 0 });
+          $("f1").value = $("f2").value = $("fa2").value = "";
+          close("scForgot"); resetCalc(); openVault();
+        }).catch(function () { msg.textContent = "Could not save the new code."; });
+      });
+
+      /* ---------- vault ---------- */
+      var unlocked = false, URLS = {}, VS = Object.assign({ al: 0, nt: 0, bg: 0, hide: 1 }, get("calc.vs") || {}), idleL = 0;
+      function openVault() {
+        unlocked = true;
+        dbReady.then(function () {
+          persist = !!(LS && db && KEY);
+          $("previewNote").style.display = persist ? "none" : "block";
+          return loadFiles();
+        }).then(function () { if (unlocked) { go("home"); bump(); } });
+        open("scVault");
+      }
+      function lock() {
+        unlocked = false; KEY = RAW = null; clearTimeout(idleL);
+        closeViewer();
+        close("scPriv"); close("scVault"); close("scSet");
+        $("noteEdit").style.display = "none";
+        $("noteList").innerHTML = ""; $("fileGrid").innerHTML = ""; $("vTiles").innerHTML = "";
+        Object.keys(URLS).forEach(function (k) { URL.revokeObjectURL(URLS[k]); }); URLS = {};
+        if (persist) FILES = [];
+        resetCalc();
+      }
+      $("btnLock").addEventListener("click", lock);
+      function bump() { clearTimeout(idleL); if (unlocked && +VS.al) idleL = setTimeout(function () { if (unlocked) lock(); }, VS.al * 1000); }
+      ["pointerdown", "keydown", "input"].forEach(function (t) { $("scVault").addEventListener(t, bump, true); $("scPriv").addEventListener(t, bump, true); });
+      function notify(body) {
+        if (!+VS.nt || !("Notification" in window) || Notification.permission !== "granted") return;
+        try { new Notification("Calculator", { body: body, tag: "calc-vault" }); } catch (e) {
+          if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.showNotification("Calculator", { body: body, tag: "calc-vault" }); }).catch(function () {});
+        }
+      }
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) { $("cover").classList.remove("on"); return; }
+        if (!unlocked) return;
+        if (+VS.hide) $("cover").classList.add("on");
+        if (!+VS.bg) lock(); else notify("Reminder: your vault is still unlocked.");
+      });
+
+      /* notes */
+      var editing = null;
+      function notes() { return get("calc.n") || []; }
+      function drawNotes() {
+        var w = $("noteList"), list = notes();
+        w.innerHTML = "";
+        if (!list.length) { w.innerHTML = '<p class="empty">No notes yet.</p>'; return; }
+        list.forEach(function (n) {
+          var d = document.createElement("div");
+          d.className = "item list";
+          d.innerHTML = '<h3></h3><p></p><div class="row"><button class="btn sm">Edit</button><button class="btn sm">Delete</button></div>';
+          d.querySelector("h3").textContent = n.t || "Untitled";
+          d.querySelector("p").textContent = n.b;
+          var bs = d.querySelectorAll("button");
+          bs[0].addEventListener("click", function () { editNote(n); });
+          bs[1].addEventListener("click", function () {
+            if (!confirm("Delete this note?")) return;
+            put("calc.n", notes().filter(function (x) { return x.id !== n.id; }));
+            drawNotes();
+          });
+          w.appendChild(d);
+        });
+      }
+      function editNote(n) {
+        editing = n ? n.id : null;
+        $("noteTitle").value = n ? n.t : "";
+        $("noteBody").value = n ? n.b : "";
+        $("noteEdit").style.display = "block";
+        $("noteTitle").focus();
+      }
+      $("noteNew").addEventListener("click", function () { editNote(null); });
+      $("noteCancel").addEventListener("click", function () { $("noteEdit").style.display = "none"; });
+      $("noteSave").addEventListener("click", function () {
+        var t = $("noteTitle").value.trim(), b = $("noteBody").value;
+        if (!t && !b.trim()) { $("noteEdit").style.display = "none"; return; }
+        var list = notes();
+        if (editing) list = list.map(function (x) { return x.id === editing ? { id: x.id, t: t, b: b } : x; });
+        else list.unshift({ id: Date.now().toString(36), t: t, b: b });
+        put("calc.n", list);
+        $("noteEdit").style.display = "none";
+        drawNotes();
+      });
+
+      /* files */
+      var CATS = [["photo", "Photos", "🖼️"], ["video", "Videos", "🎬"], ["doc", "Documents / PDF", "📄"], ["audio", "Audio", "🎵"], ["app", "Apps / APK", "📦"], ["zip", "Archives", "🗜️"], ["other", "Other", "📁"]];
+      /* each category's light colour, and a second tone for its moving glow */
+      var CCOL = { photo: ["#ff5c93", "#ffb36b"], video: ["#a06bff", "#ff6bd5"], doc: ["#3d9bff", "#6be0ff"], audio: ["#22d39b", "#b3ff6b"], app: ["#7cdc3c", "#2fd6c4"],
+        zip: ["#ffad2e", "#ff6b4a"], notes: ["#ffd84a", "#ff9f3d"], other: ["#9aa6bd", "#d6dcff"], folder: ["#2fc6d6", "#7c8bff"] };
+      function ccol(c) { return CCOL[c] || CCOL[/^f:/.test(c) ? "folder" : "other"]; }
+      function calm() { return !+S.fx.speed || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
+      function catOf(name, type) {
+        var x = (String(name).match(/\.([a-z0-9]+)$/i) || ["", ""])[1].toLowerCase(); type = String(type || "").toLowerCase();
+        if (/^(apk|xapk|apks|apkm)$/.test(x) || /android\.package/.test(type)) return "app";
+        if (/^(zip|rar|7z|tar|gz|tgz|bz2|xz)$/.test(x) || /(zip|rar|7z|x-tar|gzip)/.test(type)) return "zip";
+        if (/^image\//.test(type) || /^(jpe?g|png|gif|webp|heic|heif|bmp|avif|svg)$/.test(x)) return "photo";
+        if (/^video\//.test(type) || /^(mp4|mov|mkv|webm|avi|3gp|m4v)$/.test(x)) return "video";
+        if (/^audio\//.test(type) || /^(mp3|wav|m4a|aac|ogg|oga|flac|opus|amr)$/.test(x)) return "audio";
+        if (/^(pdf|docx?|xlsx?|pptx?|txt|csv)$/.test(x) || /^(application\/pdf|text\/plain|text\/csv)/.test(type) || /(msword|ms-excel|ms-powerpoint|officedocument)/.test(type)) return "doc";
+        return "other";
+      }
+      function kind(f) { var c = catOf(f.name, f.type), x = f.name.toLowerCase(); return c === "doc" ? (/\.pdf$/.test(x) || /pdf/.test(f.type) ? "pdf" : /\.(txt|csv)$/.test(x) || /^text\//.test(f.type) ? "text" : "doc") : c; }
+      function icon(f) { var k = catOf(f.name, f.type); return (CATS.filter(function (c) { return c[0] === k; })[0] || CATS[6])[2]; }
+      function folders() { return get("calc.vf") || []; }
+      function catName(c) {
+        if (c === "notes") return "Notes";
+        var x = CATS.filter(function (k) { return k[0] === c; })[0]; if (x) return x[1];
+        var f = folders().filter(function (k) { return "f:" + k.id === c; })[0]; return f ? f.name : "Folder";
+      }
+      function sz(n) { var u = ["B", "KB", "MB", "GB"], i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + " " + u[i]; }
+      function when(t) { return new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); }
+      function vmsg(t) { $("vMsg").textContent = t || ""; }
+
+      var cur = "home", SEL = {}, selMode = false, viewList = [];
+      function go(v, from) {
+        cur = v; SEL = {}; selMode = false; $("vQ").value = "";
+        ["vHome", "vCat", "paneNotes", "vSet"].forEach(function (id) { $(id).style.display = "none"; $(id).classList.remove("x-in", "x-out"); });
+        var pane = $(v === "home" ? "vHome" : v === "notes" ? "paneNotes" : v === "set" ? "vSet" : "vCat");
+        pane.style.display = "";
+        if (pane.id === "vCat" || pane.id === "paneNotes") {
+          var col = ccol(v); pane.style.setProperty("--c", col[0]);
+          pane.style.setProperty("--ox", from ? from.x + "px" : "50%"); pane.style.setProperty("--oy", from ? from.y + "px" : "0%");
+          if (from && !calm()) { void pane.offsetWidth; pane.classList.add("x-in"); }
+        }
+        $("vBack").style.display = v === "home" ? "none" : "";
+        $("vTitle").textContent = v === "home" ? "Vault" : v === "set" ? "Vault settings" : catName(v);
+        $("vTitle").style.marginLeft = v === "home" ? "14px" : "6px";
+        $("vBody").scrollTop = 0;
+        if (v === "home") drawHome(); else if (v === "notes") drawNotes(); else if (v === "set") drawSet(); else drawCat();
+      }
+      /* closing a category: the view shrinks back into its tile with a spring and fades, then the tile bounces */
+      var vTileI = -1, vOutT = 0;
+      function vOut() {
+        var pane = $(cur === "notes" ? "paneNotes" : "vCat"), i = vTileI;
+        function home() {
+          clearTimeout(vOutT); pane.classList.remove("x-out");
+          if (cur === "home") return;
+          go("home");
+          var t = $("vTiles").children[i];
+          if (t && !calm()) { t.classList.remove("x-boing"); void t.offsetWidth; t.classList.add("x-boing"); }
+        }
+        if (cur === "set" || calm() || pane.classList.contains("x-out")) { if (!pane.classList.contains("x-out")) home(); return; }
+        pane.classList.remove("x-in"); void pane.offsetWidth; pane.classList.add("x-out");
+        pane.addEventListener("animationend", home, { once: true });
+        vOutT = setTimeout(home, 700 * (+getComputedStyle(document.documentElement).getPropertyValue("--spd") || 1));
+      }
+      subClose.scVault = function () {
+        if ($("viewer").classList.contains("open")) { closeViewer(); return true; }
+        if (cur !== "home") { vOut(); return true; }
+        return false;
+      };
+      $("vBack").addEventListener("click", function () { closeViewer(); vOut(); });
+      $("btnVSet").addEventListener("click", function () { closeViewer(); go("set"); });
+
+      function drawHome() {
+        var cnt = {}, size = {}, tot = 0, ns = notes();
+        FILES.forEach(function (f) { cnt[f.cat] = (cnt[f.cat] || 0) + 1; size[f.cat] = (size[f.cat] || 0) + f.size; tot += f.size; });
+        var nb = new Blob([JSON.stringify(ns)]).size; tot += ns.length ? nb : 0;
+        $("vUsed").textContent = sz(tot);
+        $("vUsedN").textContent = "Vault storage used · " + FILES.length + " file" + (FILES.length === 1 ? "" : "s") + ", " + ns.length + " note" + (ns.length === 1 ? "" : "s");
+        var a = get("calc.va");
+        $("vAlert").style.display = a && a.n ? "" : "none";
+        if (a && a.n) $("vAlert").textContent = "⚠ " + a.n + " wrong code attempt" + (a.n === 1 ? "" : "s") + ", last " + when(a.t) + ". Reset in settings.";
+        var w = $("vTiles"); w.innerHTML = "";
+        var list = CATS.map(function (c) { return [c[0], c[1], c[2]]; });
+        list.splice(list.length - 1, 0, ["notes", "Notes", "📝"]);
+        folders().forEach(function (f) { list.push(["f:" + f.id, f.name, "🗂️"]); });
+        list.forEach(function (c, i) {
+          var b = document.createElement("button"), n = c[0] === "notes" ? ns.length : cnt[c[0]] || 0, col = ccol(c[0]);
+          b.className = "tile glass";
+          b.style.setProperty("--c", col[0]); b.style.setProperty("--c2", col[1]); b.style.setProperty("--d", -(i * 1.3) + "s");
+          b.innerHTML = "<i></i><span><b></b><br><small></small></span>";
+          b.querySelector("i").textContent = c[2]; b.querySelector("b").textContent = c[1];
+          b.querySelector("small").textContent = n + " item" + (n === 1 ? "" : "s") + (size[c[0]] ? " · " + sz(size[c[0]]) : "");
+          b.addEventListener("click", function () {
+            vTileI = i;
+            if (calm()) { go(c[0]); return; }
+            b.classList.remove("x-boing"); void b.offsetWidth; b.classList.add("x-boing");
+            var r = b.getBoundingClientRect(), p = $("vBody").getBoundingClientRect();
+            setTimeout(function () { if (unlocked && cur === "home") go(c[0], { x: r.left + r.width / 2 - p.left, y: r.top + r.height / 2 - p.top }); }, 170 * (+getComputedStyle(document.documentElement).getPropertyValue("--spd") || 1));
+          });
+          w.appendChild(b);
+        });
+      }
+      $("vNewF").addEventListener("click", function () {
+        var n = (prompt("Folder name") || "").trim(); if (!n) return;
+        var fs = folders(); fs.push({ id: uid(), name: n.slice(0, 40) }); put("calc.vf", fs); drawHome();
+      });
+      $("vDelF").addEventListener("click", function () {
+        if (!confirm("Delete this folder? Its files go back to their usual categories.")) return;
+        var c = cur;
+        Promise.all(FILES.filter(function (f) { return f.cat === c; }).map(function (f) { f.cat = catOf(f.name, f.type); return saveMeta(f); }))
+          .then(function () { put("calc.vf", folders().filter(function (k) { return "f:" + k.id !== c; })); go("home"); });
+      });
+
+      $("fileIn").addEventListener("change", function () {
+        var fs = Array.prototype.slice.call(this.files || []), into = /^f:/.test(cur) ? cur : null, done = 0, bad = 0;
+        this.value = "";
+        if (!fs.length) return;
+        vmsg("Encrypting 0 of " + fs.length + "…");
+        fs.reduce(function (p, f) {
+          return p.then(function () { return addFile(f, f.name, f.type, into); }).then(null, function () { bad++; })
+            .then(function () { done++; vmsg("Encrypting " + done + " of " + fs.length + "…"); });
+        }, Promise.resolve()).then(function () {
+          vmsg(bad ? bad + " file" + (bad === 1 ? "" : "s") + " could not be saved. The device may be out of space." : "Added " + fs.length + " file" + (fs.length === 1 ? "" : "s") + ".");
+          if (cur === "home") drawHome(); else if (cur !== "notes" && cur !== "set") drawCat();
+        });
+      });
+
+      function shown() {
+        var q = $("vQ").value.trim().toLowerCase(), s = $("vSort").value;
+        return FILES.filter(function (f) { return f.cat === cur && (!q || f.name.toLowerCase().indexOf(q) >= 0); }).sort(function (a, b) {
+          return s === "name" ? a.name.localeCompare(b.name, undefined, { numeric: true }) : s === "size" ? b.size - a.size : b.date - a.date;
+        });
+      }
+      function thumbURL(f, img) {
+        if (kind(f) !== "photo" || f.size > 25e6) return;
+        if (URLS[f.id]) { img.src = URLS[f.id]; return; }
+        getBlob(f).then(function (b) { if (!unlocked) return; URLS[f.id] = URLS[f.id] || URL.createObjectURL(b); img.src = URLS[f.id]; }).catch(function () {});
+      }
+      function drawCat() {
+        var list = shown(), g = $("fileGrid"), grid = (VS.vm || "grid") === "grid";
+        viewList = list;
+        g.className = grid ? "grid" : "flist"; g.innerHTML = "";
+        $("vMode").textContent = grid ? "List view" : "Grid view";
+        $("vSel").textContent = selMode ? "Done" : "Select";
+        $("vDelF").style.display = /^f:/.test(cur) ? "" : "none";
+        $("fileEmpty").style.display = list.length ? "none" : "block";
+        $("fileEmpty").textContent = $("vQ").value ? "No matches." : "No files yet.";
+        list.forEach(function (f) {
+          var t = document.createElement("button"), isP = kind(f) === "photo";
+          t.className = (grid ? "thumb" : "fr") + (SEL[f.id] ? " sel" : "");
+          t.setAttribute("aria-label", f.name);
+          if (grid) t.innerHTML = (isP ? "<img alt=''>" : "<span class='ico' style='position:static;background:none;font-size:30px'></span>") + "<span class='nm'></span>";
+          else t.innerHTML = "<span class='fi'>" + (isP ? "<img alt=''>" : "") + "</span><div><b></b><small></small></div>";
+          var img = t.querySelector("img");
+          if (img) thumbURL(f, img); else t.querySelector(grid ? ".ico" : ".fi").textContent = icon(f);
+          if (grid) t.querySelector(".nm").textContent = f.name;
+          else { t.querySelector("b").textContent = f.name; t.querySelector("small").textContent = sz(f.size) + " · " + when(f.date); }
+          t.addEventListener("click", function () { if (selMode) toggle(f, t); else view(f); });
+          t.addEventListener("contextmenu", function (e) { e.preventDefault(); selMode = true; toggle(f, t); });
+          g.appendChild(t);
+        });
+        selBar();
+      }
+      function toggle(f, t) { if (SEL[f.id]) delete SEL[f.id]; else SEL[f.id] = 1; t.classList.toggle("sel", !!SEL[f.id]); selBar(); }
+      function picked() { return FILES.filter(function (f) { return SEL[f.id]; }); }
+      function selBar() {
+        var n = picked().length;
+        $("vSelBar").style.display = selMode ? "" : "none";
+        $("vSel").textContent = selMode ? "Done" : "Select";
+        $("vSelN").textContent = n + " selected";
+        ["vDl", "vDel", "vMove"].forEach(function (id) { $(id).disabled = !n; });
+        $("vRen").disabled = n !== 1;
+        var m = $("vMove"); m.innerHTML = "<option value=''>Move to…</option>";
+        CATS.map(function (c) { return c[0]; }).concat(folders().map(function (k) { return "f:" + k.id; })).forEach(function (c) {
+          if (c === cur) return; var o = document.createElement("option"); o.value = c; o.textContent = catName(c); m.appendChild(o);
+        });
+      }
+      $("vQ").addEventListener("input", drawCat);
+      $("vSort").addEventListener("change", drawCat);
+      $("vMode").addEventListener("click", function () { VS.vm = (VS.vm || "grid") === "grid" ? "list" : "grid"; put("calc.vs", VS); drawCat(); });
+      $("vSel").addEventListener("click", function () { selMode = !selMode; SEL = {}; drawCat(); });
+      $("vAll").addEventListener("click", function () { var all = viewList.every(function (f) { return SEL[f.id]; }); SEL = {}; if (!all) viewList.forEach(function (f) { SEL[f.id] = 1; }); drawCat(); });
+      $("vDel").addEventListener("click", function () {
+        var p = picked(); if (!p.length || !confirm("Delete " + p.length + " file" + (p.length === 1 ? "" : "s") + " from the vault?")) return;
+        Promise.all(p.map(delFile)).then(function () { SEL = {}; drawCat(); });
+      });
+      $("vDl").addEventListener("click", function () { picked().reduce(function (p, f) { return p.then(function () { return save(f); }).then(function () { return new Promise(function (r) { setTimeout(r, 400); }); }); }, Promise.resolve()); });
+      $("vRen").addEventListener("click", function () {
+        var f = picked()[0]; if (!f) return;
+        var n = (prompt("Rename", f.name) || "").trim(); if (!n || n === f.name) return;
+        f.name = n.slice(0, 120); saveMeta(f).then(drawCat);
+      });
+      $("vMove").addEventListener("change", function () {
+        var to = this.value; if (!to) return;
+        Promise.all(picked().map(function (f) { f.cat = to; return saveMeta(f); })).then(function () { SEL = {}; drawCat(); vmsg(""); });
+      });
+      function save(f) {
+        return getBlob(f).then(function (b) {
+          var u = URL.createObjectURL(b), a = document.createElement("a");
+          a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+        }).catch(function () { alert("This file could not be read."); });
+      }
+
+      /* viewers */
+      var vf = null, Z = { s: 1, x: 0, y: 0 }, PT = {}, G0 = null;
+      function urlOf(f) { return URLS[f.id] ? Promise.resolve(URLS[f.id]) : getBlob(f).then(function (b) { return (URLS[f.id] = URL.createObjectURL(b)); }); }
+      function view(f) {
+        vf = f; Z = { s: 1, x: 0, y: 0 };
+        var w = $("viewWrap"), k = kind(f);
+        w.innerHTML = "<p class='vfall'>Decrypting…</p>";
+        $("viewName").textContent = f.name;
+        $("viewer").classList.add("open");
+        var info = function (msg) {
+          w.innerHTML = "<div class='vinfo'><i></i><b></b><span class='mut'></span><span class='mut'></span><button class='btn pri'>Download</button></div>";
+          w.querySelector("i").textContent = icon(f); w.querySelector("b").textContent = f.name;
+          var m = w.querySelectorAll(".mut"); m[0].textContent = sz(f.size) + " · " + when(f.date); m[1].textContent = msg || "";
+          w.querySelector("button").addEventListener("click", function () { save(f); });
+        };
+        if (k === "text") {
+          return getBlob(f).then(function (b) { return b.slice(0, 524288).text(); }).then(function (t) {
+            if (vf !== f) return;
+            var d = document.createElement("div"); d.className = "vdoc";
+            if (/\.csv$/i.test(f.name) || /csv/.test(f.type)) {
+              var tb = document.createElement("table");
+              t.split(/\r?\n/).slice(0, 500).forEach(function (line) {
+                if (!line) return; var tr = tb.insertRow();
+                (line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).slice(0, 50).forEach(function (c) { if (c === "") return; tr.insertCell().textContent = c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"'); });
+              });
+              d.appendChild(tb);
+            } else d.textContent = t;
+            w.innerHTML = ""; w.appendChild(d);
+          }).catch(function () { info("Preview not available."); });
+        }
+        if (k === "photo" || k === "video" || k === "audio" || k === "pdf") {
+          return urlOf(f).then(function (u) {
+            if (vf !== f) return;
+            w.innerHTML = "";
+            if (k === "pdf") {
+              var o = document.createElement("object"); o.type = "application/pdf"; o.data = u;
+              o.innerHTML = "<p class='vfall'>This browser can't preview PDFs here. Use the download button above.</p>";
+              return w.appendChild(o);
+            }
+            var m = document.createElement(k === "photo" ? "img" : k);
+            if (k === "photo") { m.alt = f.name; m.draggable = false; } else { m.controls = true; m.autoplay = true; m.playsInline = true; }
+            m.src = u; w.appendChild(m);
+          }).catch(function () { info("Preview not available."); });
+        }
+        info();
+      }
+      function zoom() { var m = $("viewWrap").querySelector("img"); if (m) m.style.transform = "translate(" + Z.x + "px," + Z.y + "px) scale(" + Z.s + ")"; }
+      function step(d) { var ps = viewList.filter(function (f) { return kind(f) === "photo"; }), i = ps.indexOf(vf); if (i >= 0 && ps[i + d]) view(ps[i + d]); }
+      (function (w) {
+        function dist() { var p = Object.keys(PT).map(function (k) { return PT[k]; }); return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); }
+        w.addEventListener("pointerdown", function (e) {
+          if (!w.querySelector("img")) return;
+          w.setPointerCapture(e.pointerId); PT[e.pointerId] = { x: e.clientX, y: e.clientY };
+          G0 = { n: Object.keys(PT).length, x: e.clientX, y: e.clientY, s: Z.s, zx: Z.x, zy: Z.y, d: Object.keys(PT).length === 2 ? dist() : 0 };
+        });
+        w.addEventListener("pointermove", function (e) {
+          if (!PT[e.pointerId] || !G0) return;
+          PT[e.pointerId] = { x: e.clientX, y: e.clientY };
+          if (G0.n === 2 && Object.keys(PT).length === 2) { Z.s = Math.min(6, Math.max(1, G0.s * dist() / G0.d)); if (Z.s === 1) Z.x = Z.y = 0; }
+          else if (G0.n === 1) { var dx = e.clientX - G0.x, dy = e.clientY - G0.y; if (Z.s > 1) { Z.x = G0.zx + dx; Z.y = G0.zy + dy; } else Z.x = dx * .5; }
+          zoom();
+        });
+        ["pointerup", "pointercancel"].forEach(function (t) {
+          w.addEventListener(t, function (e) {
+            if (!PT[e.pointerId]) return;
+            var dx = e.clientX - (G0 ? G0.x : e.clientX); delete PT[e.pointerId];
+            if (G0 && G0.n === 1 && Z.s === 1) { Z.x = 0; zoom(); if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1); }
+            G0 = null;
+          });
+        });
+        w.addEventListener("dblclick", function () { Z = Z.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }; zoom(); });
+        w.addEventListener("wheel", function (e) { if (!w.querySelector("img")) return; e.preventDefault(); Z.s = Math.min(6, Math.max(1, Z.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (Z.s === 1) Z.x = Z.y = 0; zoom(); }, { passive: false });
+      })($("viewWrap"));
+      document.addEventListener("keydown", function (e) { if ($("viewer").classList.contains("open") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) step(e.key === "ArrowRight" ? 1 : -1); });
+      function closeViewer() { vf = null; $("viewer").classList.remove("open"); $("viewWrap").innerHTML = ""; }
+      $("viewClose").addEventListener("click", closeViewer);
+      $("viewDl").addEventListener("click", function () { if (vf) save(vf); });
+
+      /* vault settings */
+      function drawSet() {
+        $("vAL").value = String(VS.al); $("vNt").value = String(+VS.nt); $("vBg").value = String(+VS.bg); $("vHide").value = String(+VS.hide);
+        $("vc1").value = $("vc2").value = ""; $("vcMsg").textContent = "";
+        var a = get("calc.va") || { n: 0 };
+        $("vAtt").textContent = a.n; $("vAttT").textContent = a.t ? when(a.t) : "—";
+      }
+      [["vAL", "al"], ["vBg", "bg"], ["vHide", "hide"]].forEach(function (p) {
+        $(p[0]).addEventListener("change", function () { VS[p[1]] = +this.value; put("calc.vs", VS); bump(); });
+      });
+      $("vNt").addEventListener("change", function () {
+        var el = this;
+        if (el.value === "0") { VS.nt = 0; put("calc.vs", VS); return; }
+        if (!("Notification" in window)) { el.value = "0"; alert("Notifications are not supported in this browser."); return; }
+        Promise.resolve(Notification.permission === "granted" ? "granted" : Notification.requestPermission()).then(function (p) {
+          VS.nt = p === "granted" ? 1 : 0; el.value = String(VS.nt); put("calc.vs", VS);
+          if (!VS.nt) alert("Notification permission was not given.");
+        });
+      });
+      /* privacy sheet, opened only from the unlocked vault's settings */
+      function drawPriv() {
+        var q = get("calc.q");
+        $("vc0").value = $("vc1").value = $("vc2").value = ""; $("vcMsg").textContent = "";
+        $("pa").value = ""; qReset("pq"); $("pqMsg").textContent = "";
+        $("pqNow").textContent = q ? "Current: " + q.q : "No security question set yet. Add one so you can reset a forgotten code.";
+        $("vAL").value = String(VS.al); $("vHide").value = String(+VS.hide); $("pHist").value = histOff() ? "0" : "1";
+      }
+      $("vPriv").addEventListener("click", function () { if (!unlocked) return; drawPriv(); open("scPriv"); });
+      $("vcSave").addEventListener("click", function () {
+        var o = $("vc0").value.trim(), a = $("vc1").value.trim(), b = $("vc2").value.trim(), msg = $("vcMsg");
+        if (!o) { msg.textContent = "Enter your current code."; return; }
+        if (!/^\d{4,8}$/.test(a)) { msg.textContent = "Use 4 to 8 digits."; return; }
+        if (a !== b) { msg.textContent = "The codes do not match."; return; }
+        hash(o).then(function (ho) {
+          if (ho !== get("calc.k")) { msg.textContent = "The current code is wrong."; $("vc0").value = ""; return; }
+          return hash(a).then(function (h) {
+            return (RAW ? wrap(a, RAW) : Promise.resolve()).then(function () { put("calc.k", h); msg.textContent = "Code changed. Use #" + "•".repeat(a.length) + "# next time."; $("vc0").value = $("vc1").value = $("vc2").value = ""; });
+          });
+        }).catch(function () { msg.textContent = "Could not change the code."; });
+      });
+      $("pqSave").addEventListener("click", function () {
+        var q = qText("pq"), a = norm($("pa").value), msg = $("pqMsg");
+        if (!q) { msg.textContent = "Write your custom question."; return; }
+        if (!a) { msg.textContent = "Type an answer."; return; }
+        saveQ(q, a).then(function () { $("pa").value = ""; $("pqNow").textContent = "Current: " + q; msg.textContent = "Security question saved."; })
+          .catch(function () { msg.textContent = "Could not save the question."; });
+      });
+      $("pHist").addEventListener("change", function () {
+        if (this.value === "0") { put("calc.ho", 1); calcHist = []; saveHist(); }
+        else put("calc.ho", null);
+      });
+      $("vAttR").addEventListener("click", function () { put("calc.va", { n: 0 }); drawSet(); });
+      $("vWipe").addEventListener("click", function () {
+        if (!confirm("Wipe the vault? Every file, note, folder, the code and the security question will be erased.") || !confirm("This cannot be undone. Wipe now?")) return;
+        memFiles.length = 0;
+        (db ? tx("readwrite", function (s, c) { s.clear(); c.clear(); }).catch(function () {}) : Promise.resolve()).then(function () {
+          ["calc.n", "calc.vf", "calc.vk", "calc.k", "calc.va", "calc.vs", "calc.q", "calc.vq", "calc.wr", "calc.rl"].forEach(function (k) { put(k, null); });
+          VS = { al: 0, nt: 0, bg: 0, hide: 1 }; lock();
+        });
+      });
+
+      /* ---------- tools: one shared form renderer ---------- */
+      var UNITS = {
+        Length: { m: 1, km: 1000, cm: 0.01, mm: 0.001, mi: 1609.344, yd: 0.9144, ft: 0.3048, in: 0.0254 },
+        Mass: { kg: 1, g: 0.001, mg: 0.000001, t: 1000, lb: 0.45359237, oz: 0.028349523125 },
+        Temperature: { "°C": 1, "°F": 1, K: 1 },
+        Area: { "m²": 1, "km²": 1e6, "cm²": 1e-4, ha: 1e4, acre: 4046.8564224, "ft²": 0.09290304, "yd²": 0.83612736, "in²": 0.00064516, "mi²": 2589988.110336 },
+        Volume: { L: 1, mL: 0.001, "m³": 1000, "cm³": 0.001, "gal (US)": 3.785411784, "gal (UK)": 4.54609, "qt (US)": 0.946352946, "cup (US)": 0.2365882365, "fl oz (US)": 0.0295735295625, tbsp: 0.01478676478125, tsp: 0.00492892159375, "ft³": 28.316846592 },
+        Speed: { "m/s": 1, "km/h": 1 / 3.6, mph: 0.44704, knot: 1852 / 3600, "ft/s": 0.3048 },
+        Time: { ms: 0.001, s: 1, min: 60, h: 3600, day: 86400, week: 604800, "month (avg)": 2629746, "year (avg)": 31556952 },
+        "Data storage": { bit: 0.125, B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776 },
+        Pressure: { Pa: 1, kPa: 1e3, MPa: 1e6, bar: 1e5, atm: 101325, psi: 6894.757293168, mmHg: 133.322387415, torr: 101325 / 760 },
+        Energy: { J: 1, kJ: 1e3, cal: 4.184, kcal: 4184, Wh: 3600, kWh: 3.6e6, BTU: 1055.05585262, eV: 1.602176634e-19 },
+        Power: { W: 1, kW: 1e3, MW: 1e6, "hp (mech)": 745.69987158227, "PS (metric hp)": 735.49875, "BTU/h": 0.29307107017 },
+        Angle: { "°": 1, rad: 180 / Math.PI, grad: 0.9, arcmin: 1 / 60, arcsec: 1 / 3600, turn: 360 },
+        "Fuel economy": { "km/L": 1, "L/100 km": 1, "mpg (US)": 1, "mpg (UK)": 1 }
+      };
+      function toC(v, u) { return u === "°F" ? ((v - 32) * 5) / 9 : u === "K" ? v - 273.15 : v; }
+      function fromC(c, u) { return u === "°F" ? (c * 9) / 5 + 32 : u === "K" ? c + 273.15 : c; }
+      var MPG = { "mpg (US)": 1.609344 / 3.785411784, "mpg (UK)": 1.609344 / 4.54609 };
+      function toKmL(v, u) { return u === "L/100 km" ? 100 / v : v * (MPG[u] || 1); }
+      function fromKmL(k, u) { return u === "L/100 km" ? 100 / k : k / (MPG[u] || 1); }
+      var NONLIN = { Temperature: [toC, fromC], "Fuel economy": [toKmL, fromKmL] };
+      function conv(c, x, f, t) { var s = NONLIN[c]; return s ? s[1](s[0](x, f), t) : (x * UNITS[c][f]) / UNITS[c][t]; }
+      function n2(x, d) { return isFinite(x) ? Number(x.toFixed(d === undefined ? 2 : d)).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 2 : d }) : "—"; }
+      var today = new Date().toISOString().slice(0, 10);
+      function is(k, x) { return function (v) { return v[k] === x; }; }
+      function not(k, x) { return function (v) { return v[k] !== x; }; }
+      var FX = { INR: 1, USD: 84, EUR: 91, GBP: 107, AED: 22.9, SAR: 22.4, JPY: 0.56, CNY: 11.6, CAD: 60, AUD: 55, SGD: 63, KWD: 273, QAR: 23.1, PKR: 0.3, BDT: 0.7, NPR: 0.625 };
+      /* currency: built-in rates, then cached live rates, then optional user overrides (all as INR per unit) */
+      var TOPC = Object.keys(FX), CUR = TOPC.slice(), LIVE = get("calc.fxl"), fxBusy = false, fxLive = false, fxErr = "";
+      var OVR = get("calc.fxo") || (function (s) {
+        var o = { on: 0, r: {} }; if (s) TOPC.forEach(function (c) { if (s[c] > 0 && s[c] !== FX[c]) { o.r[c] = s[c]; o.on = 1; } }); return o;
+      })(get("calc.fx"));
+      var CN = null; try { CN = new Intl.DisplayNames(["en"], { type: "currency" }); } catch (e) {}
+      function cname(c) { try { return CN ? CN.of(c) : c; } catch (e) { return c; } }
+      function clab(c) { return c + " – " + cname(c); }
+      function rate(c) { return OVR.on && OVR.r[c] > 0 ? OVR.r[c] : LIVE && LIVE.r[c] > 0 ? LIVE.r[c] : FX[c]; }
+      function listCur() {
+        var all = Object.keys(Object.assign({}, FX, LIVE ? LIVE.r : {}));
+        CUR = TOPC.concat(all.filter(function (c) { return TOPC.indexOf(c) < 0; }).sort());
+      }
+      listCur();
+      function getJSON(u) {
+        var c = window.AbortController ? new AbortController() : null, t;
+        return Promise.race([
+          fetch(u, { signal: c ? c.signal : undefined, cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); }),
+          new Promise(function (_, rej) { t = setTimeout(function () { if (c) c.abort(); rej(new Error("timeout")); }, 8000); })
+        ]).then(function (j) { clearTimeout(t); return j; }, function (e) { clearTimeout(t); throw e; });
+      }
+      function fetchFX() {
+        if (fxBusy || !window.fetch || navigator.onLine === false) { reFX(); return; }
+        fxBusy = true; reFX();
+        getJSON("https://open.er-api.com/v6/latest/INR").then(function (j) { if (j.result !== "success" || !j.rates) throw new Error("bad"); return j.rates; })
+          .catch(function () { return getJSON("https://api.frankfurter.app/latest?from=INR").then(function (j) { if (!j.rates) throw new Error("bad"); return j.rates; }); })
+          .then(function (rs) {
+            var r = { INR: 1 }; Object.keys(rs).forEach(function (c) { if (rs[c] > 0) r[c] = 1 / rs[c]; });
+            LIVE = { r: r, t: Date.now() }; put("calc.fxl", LIVE); fxLive = true; fxErr = ""; listCur();
+          })
+          .catch(function () { fxErr = "Couldn't reach the rate service."; })
+          .then(function () { fxBusy = false; reFX(); });
+      }
+      var reTool = null, curTool = "";
+      function reFX() { if (curTool === "Currency converter" && reTool && $("scTool").classList.contains("open")) reTool(); }
+      window.addEventListener("online", function () { if (curTool === "Currency converter") fetchFX(); });
+      window.addEventListener("offline", reFX);
+      function fxStamp(t, full) { return new Date(t).toLocaleString(undefined, full ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }); }
+
+      var TOOLS = [
+        {
+          name: "Unit converter", sub: "Length, mass, temperature, area, volume, speed, time, data, pressure, energy, power, angle, fuel",
+          fields: [
+            { id: "cat", label: "Type", type: "select", re: true, options: function () { return Object.keys(UNITS); } },
+            { id: "val", label: "Value", type: "number", value: 1 },
+            { id: "from", label: "From", type: "select", options: function (v) { return Object.keys(UNITS[v.cat]); } },
+            { id: "to", label: "To", type: "select", options: function (v) { return Object.keys(UNITS[v.cat]); }, pick: 1 }
+          ],
+          calc: function (v) {
+            var x = parseFloat(v.val);
+            var rows = [["Result", fmt(conv(v.cat, x, v.from, v.to)) + " " + v.to]];
+            Object.keys(UNITS[v.cat]).forEach(function (u) {
+              if (u !== v.to) rows.push([u, fmt(conv(v.cat, x, v.from, u))]);
+            });
+            return rows;
+          }
+        },
+        {
+          name: "Currency converter", sub: "Live rates for every currency, works offline",
+          open: fetchFX,
+          fields: [
+            { id: "amt", label: "Amount", type: "number", value: 1 },
+            { id: "from", label: "From (type to search)", type: "combo", value: "USD", options: function () { return CUR; }, text: clab },
+            { id: "swap", label: "", type: "button", text: "⇅ Swap", re: true, run: function (v) { var t = v.from; v.from = v.to; v.to = t; } },
+            { id: "to", label: "To (type to search)", type: "combo", value: "INR", options: function () { return CUR; }, text: clab },
+            { id: "ref", label: "", type: "button", text: "Refresh rates", run: fetchFX },
+            { id: "ovr", label: "Use my own rates", type: "select", re: true, options: function () { return ["Off", "On"]; },
+              get: function () { return OVR.on ? "On" : "Off"; }, set: function (v, x) { OVR.on = x === "On" ? 1 : 0; put("calc.fxo", OVR); } },
+            { id: "rc", label: "Currency to edit", type: "combo", value: "USD", re: true, show: is("ovr", "On"), options: function () { return CUR.filter(function (c) { return c !== "INR"; }); }, text: clab },
+            { id: "rate", label: function (v) { return "1 " + v.rc + " in INR"; }, type: "number", show: is("ovr", "On"), get: function (v) { return +rate(v.rc).toPrecision(6); },
+              set: function (v, x) { x = parseFloat(x); if (x > 0) { OVR.r[v.rc] = x; put("calc.fxo", OVR); } } },
+            { id: "ovrx", label: "", type: "button", text: "Clear my rates", re: true, show: is("ovr", "On"), run: function () { OVR.r = {}; put("calc.fxo", OVR); } }
+          ],
+          calc: function (v) {
+            var a = parseFloat(v.amt), r = rate(v.from) / rate(v.to);
+            if (!isFinite(r)) return [["Result", "No rate for this currency yet"]];
+            return [["Result", n2(a * r, 4) + " " + v.to], ["1 " + v.from, n2(r, 4) + " " + v.to], ["1 " + v.to, n2(1 / r, 4) + " " + v.from]];
+          },
+          note: function () {
+            var s = fxBusy ? "Fetching live rates…"
+              : navigator.onLine === false ? "Offline · " + (LIVE ? "last updated " + fxStamp(LIVE.t) : "built-in approximate rates")
+              : fxLive && LIVE ? "Live rates · updated " + fxStamp(LIVE.t, 1)
+              : fxErr + " " + (LIVE ? "Using rates last updated " + fxStamp(LIVE.t) + "." : "Using built-in approximate rates.");
+            if (OVR.on && Object.keys(OVR.r).length) s += " Your own rates override " + Object.keys(OVR.r).join(", ") + ".";
+            return s + (LS ? "" : " Nothing is saved after you close the app.");
+          }
+        },
+        {
+          name: "Percentage, discount and GST", sub: "Percent of, price after discount, tax on or in a price",
+          fields: [
+            { id: "amt", label: "Amount", type: "number", value: 1000 },
+            { id: "pct", label: "Percent", type: "number", value: 18 }
+          ],
+          calc: function (v) {
+            var a = parseFloat(v.amt), p = parseFloat(v.pct), part = (a * p) / 100;
+            return [
+              [p + "% of " + n2(a), n2(part)],
+              ["After " + p + "% discount", n2(a - part)],
+              ["You save", n2(part)],
+              ["Plus " + p + "% GST", n2(a + part)],
+              ["GST included: base price", n2(a / (1 + p / 100))],
+              ["GST included: tax part", n2(a - a / (1 + p / 100))]
+            ];
+          }
+        },
+        {
+          name: "Age", sub: "Exact age and next birthday",
+          fields: [
+            { id: "dob", label: "Date of birth", type: "date", value: "2000-01-01" },
+            { id: "on", label: "Age on", type: "date", value: today }
+          ],
+          calc: function (v) {
+            var a = new Date(v.dob + "T00:00"), b = new Date(v.on + "T00:00");
+            if (isNaN(a) || isNaN(b) || b < a) return [["Age", "—"]];
+            var y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth(), d = b.getDate() - a.getDate();
+            if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+            if (m < 0) { y--; m += 12; }
+            var nb = new Date(b.getFullYear(), a.getMonth(), a.getDate());
+            if (nb < b) nb.setFullYear(b.getFullYear() + 1);
+            var days = Math.round((b - a) / 864e5), until = Math.round((nb - b) / 864e5);
+            return [
+              ["Age", y + " years, " + m + " months, " + d + " days"],
+              ["Total days", days.toLocaleString()],
+              ["Total weeks", Math.floor(days / 7).toLocaleString()],
+              ["Next birthday", until === 0 ? "Today" : "in " + until + " days"]
+            ];
+          }
+        },
+        {
+          name: "BMI", sub: "Body mass index",
+          fields: [
+            { id: "w", label: "Weight (kg)", type: "number", value: 70 },
+            { id: "h", label: "Height (cm)", type: "number", value: 175 }
+          ],
+          calc: function (v) {
+            var h = parseFloat(v.h) / 100, b = parseFloat(v.w) / (h * h);
+            var c = !isFinite(b) ? "—" : b < 18.5 ? "Underweight" : b < 25 ? "Normal" : b < 30 ? "Overweight" : "Obese";
+            return [["BMI", n2(b, 1)], ["Category", c], ["Normal weight range", n2(18.5 * h * h, 1) + " – " + n2(24.9 * h * h, 1) + " kg"]];
+          }
+        },
+        {
+          name: "EMI", sub: "Loan calculator: EMI, total interest, first 12 months schedule", kw: "loan calculator amortization",
+          fields: [
+            { id: "p", label: "Loan amount", type: "number", value: 500000 },
+            { id: "r", label: "Interest rate (% per year)", type: "number", value: 9 },
+            { id: "nu", label: "Tenure in", type: "select", options: function () { return ["Months", "Years"]; } },
+            { id: "n", label: "Tenure", type: "number", value: 60 }
+          ],
+          calc: function (v) {
+            var P = parseFloat(v.p), r = parseFloat(v.r) / 1200, n = Math.round(parseFloat(v.n) * (v.nu === "Years" ? 12 : 1));
+            if (!(P > 0) || !(n > 0) || !(r >= 0)) throw new Error("bad");
+            var emi = r === 0 ? P / n : (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1), bal = P;
+            var rows = [["Monthly EMI", n2(emi)], ["Total interest", n2(emi * n - P)], ["Total payment", n2(emi * n)], ["Months", String(n)], ["Amortization, first " + Math.min(12, n) + " months"]];
+            for (var m = 1; m <= Math.min(12, n); m++) {
+              var it = bal * r, pr = emi - it; bal = Math.max(0, bal - pr);
+              rows.push(["Month " + m, "Principal " + n2(pr) + " · Interest " + n2(it) + "\nBalance " + n2(bal)]);
+            }
+            return rows;
+          }
+        },
+        {
+          name: "Graph", sub: "Plot up to three functions of x", graph: true,
+          fields: [
+            { id: "f1", label: "y₁ = f(x)", type: "text", value: "sin(x)" },
+            { id: "f2", label: "y₂ = f(x)", type: "text", value: "" },
+            { id: "f3", label: "y₃ = f(x)", type: "text", value: "" }
+          ],
+          calc: function (v) {
+            GF = [v.f1, v.f2, v.f3].map(function (f) { return String(f || "").trim().replace(/\*\*/g, "^").replace(/pi/g, "π").replace(/sqrt/g, "√").replace(/X/g, "x"); });
+            return plot().map(function (k) { return ["y" + "₁₂₃"[k] + ": " + GF[k], "Can't read this"]; });
+          },
+          note: "Use x with + − × ÷ ^ ( ), sin cos tan (radians), log, ln, √, π, e. Drag to pan, pinch or use + and − to zoom."
+        }
+      ];
+
+      /* ---------- graph ---------- */
+      var GF = [], G = { cx: 0, cy: 0, s: 40 }, GC = ["--op-txt", "#4fa3ff", "#34c759"], raf = 0, ptr = {};
+      function plot() {
+        var c = $("graph"), d = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, bad = [];
+        if (!W || !H) return bad;
+        c.width = W * d; c.height = H * d;
+        var g = c.getContext("2d"), cs = getComputedStyle(document.documentElement);
+        var col = function (n) { return n[0] === "-" ? cs.getPropertyValue(n).trim() : n; };
+        var px = function (x) { return W / 2 + (x - G.cx) * G.s; }, py = function (y) { return H / 2 - (y - G.cy) * G.s; };
+        var x0 = G.cx - W / 2 / G.s, x1 = G.cx + W / 2 / G.s, y0 = G.cy - H / 2 / G.s, y1 = G.cy + H / 2 / G.s;
+        var raw = 70 / G.s, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p, st = (m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+        g.setTransform(d, 0, 0, d, 0, 0);
+        g.font = "12px system-ui, sans-serif"; g.lineWidth = 1;
+        var ax = Math.min(Math.max(py(0), 4), H - 18), ay = Math.min(Math.max(px(0), 4), W - 40);
+        g.strokeStyle = col("--key2"); g.fillStyle = col("--mut");
+        g.beginPath();
+        for (var gx = Math.ceil(x0 / st) * st; gx <= x1; gx += st) {
+          g.moveTo(px(gx), 0); g.lineTo(px(gx), H);
+          if (Math.abs(gx) > st / 2) g.fillText(+gx.toPrecision(6), px(gx) + 3, ax + 14);
+        }
+        for (var gy = Math.ceil(y0 / st) * st; gy <= y1; gy += st) {
+          g.moveTo(0, py(gy)); g.lineTo(W, py(gy));
+          if (Math.abs(gy) > st / 2) g.fillText(+gy.toPrecision(6), ay + 4, py(gy) - 3);
+        }
+        g.stroke();
+        g.strokeStyle = col("--mut"); g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(0, py(0)); g.lineTo(W, py(0)); g.moveTo(px(0), 0); g.lineTo(px(0), H); g.stroke();
+        var dg = DEG; DEG = false; g.lineWidth = 2.5; g.lineJoin = "round";
+        GF.forEach(function (f, k) {
+          if (!f) return;
+          var ok = 0, last = null;
+          g.strokeStyle = g.fillStyle = col(GC[k]);
+          g.beginPath();
+          for (var i = 0; i <= W; i++) {
+            X = x0 + i / G.s;
+            var y = null;
+            try { y = py(evaluate(f)); ok++; } catch (e) {}
+            if (y === null || (last !== null && Math.abs(y - last) > H)) { last = null; if (y === null) continue; }
+            y = Math.max(-1e4, Math.min(1e4, y));
+            if (last === null) g.moveTo(i, y); else g.lineTo(i, y);
+            last = y;
+          }
+          g.stroke();
+          if (!ok) bad.push(k);
+          g.fillText("y" + "₁₂₃"[k] + " = " + f, 10, 20 + k * 18);
+        });
+        DEG = dg; X = null;
+        return bad;
+      }
+      function redraw() { if (!raf) raf = requestAnimationFrame(function () { raf = 0; plot(); }); }
+      function zoomAt(x, y, k) {
+        var c = $("graph"), W = c.clientWidth, H = c.clientHeight;
+        var wx = G.cx + (x - W / 2) / G.s, wy = G.cy - (y - H / 2) / G.s;
+        G.s = Math.min(1e6, Math.max(1e-3, G.s * k));
+        G.cx = wx - (x - W / 2) / G.s; G.cy = wy + (y - H / 2) / G.s;
+        redraw();
+      }
+      (function (c) {
+        function pos(e) { var r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+        c.addEventListener("pointerdown", function (e) { c.setPointerCapture(e.pointerId); ptr[e.pointerId] = pos(e); });
+        c.addEventListener("pointermove", function (e) {
+          var o = ptr[e.pointerId];
+          if (!o) return;
+          var n = pos(e), ids = Object.keys(ptr);
+          if (ids.length === 1) { G.cx -= (n.x - o.x) / G.s; G.cy += (n.y - o.y) / G.s; redraw(); }
+          else if (ids.length === 2) {
+            var q = ptr[ids[0] == e.pointerId ? ids[1] : ids[0]];
+            var d0 = Math.hypot(o.x - q.x, o.y - q.y), d1 = Math.hypot(n.x - q.x, n.y - q.y);
+            if (d0 > 0) zoomAt((n.x + q.x) / 2, (n.y + q.y) / 2, d1 / d0);
+          }
+          ptr[e.pointerId] = n;
+        });
+        ["pointerup", "pointercancel"].forEach(function (t) { c.addEventListener(t, function (e) { delete ptr[e.pointerId]; }); });
+        c.addEventListener("wheel", function (e) { e.preventDefault(); var p = pos(e); zoomAt(p.x, p.y, e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
+        document.querySelectorAll("[data-z]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var z = +b.getAttribute("data-z");
+            if (z) zoomAt(c.clientWidth / 2, c.clientHeight / 2, z); else { G = { cx: 0, cy: 0, s: 40 }; redraw(); }
+          });
+        });
+        window.addEventListener("resize", function () { if ($("graphBox").style.display !== "none") redraw(); });
+      })($("graph"));
+
+      function renderTool(tool) {
+        var form = $("toolForm"), vals = {};
+        $("toolTitle").textContent = tool.name;
+        $("graphBox").style.display = tool.graph ? "" : "none";
+        function build() {
+          form.innerHTML = "";
+          tool.fields.forEach(function (f) {
+            if (f.show && !f.show(vals)) return;
+            if (f.type === "head") {
+              var hd = document.createElement("h3");
+              hd.textContent = f.label; hd.style.cssText = "margin:28px 0 0;font-size:15px;font-weight:600";
+              return form.appendChild(hd);
+            }
+            var lab = document.createElement("label");
+            lab.textContent = typeof f.label === "function" ? f.label(vals) : f.label;
+            lab.htmlFor = "tf-" + f.id;
+            var el;
+            if (f.get) vals[f.id] = String(f.get(vals));
+            if (f.type === "button") {
+              el = document.createElement("button");
+              el.className = "btn"; el.style.width = "100%"; el.textContent = f.text;
+              el.addEventListener("click", function () { f.run(vals); calc(); });
+            } else if (f.type === "select") {
+              el = document.createElement("select");
+              var opts = f.options(vals);
+              opts.forEach(function (o) { var op = document.createElement("option"); op.textContent = o; el.appendChild(op); });
+              if (opts.indexOf(vals[f.id]) < 0) vals[f.id] = opts[Math.min(f.pick || 0, opts.length - 1)];
+              el.value = vals[f.id];
+            } else {
+              el = document.createElement("input");
+              el.type = f.type;
+              if (f.type === "number") { el.inputMode = "decimal"; el.step = "any"; }
+              if (vals[f.id] === undefined) vals[f.id] = String(f.value);
+              el.value = vals[f.id];
+            }
+            el.id = "tf-" + f.id;
+            if (f.type !== "button") el.addEventListener(f.type === "select" ? "change" : "input", function () {
+              vals[f.id] = el.value;
+              if (f.set) f.set(vals, el.value);
+              if (f.re) build(); else calc();
+            });
+            form.appendChild(lab);
+            form.appendChild(el);
+          });
+          calc();
+        }
+        function calc() {
+          var out = $("toolOut");
+          out.innerHTML = "";
+          var rows;
+          try { rows = tool.calc(vals); } catch (e) { rows = [["Result", "—"]]; }
+          out.style.display = rows.length ? "" : "none";
+          $("toolNote").textContent = typeof tool.note === "function" ? tool.note() : tool.note || "";
+          rows.forEach(function (r) {
+            var d = document.createElement("div");
+            d.innerHTML = r.length > 1 ? "<span></span><b></b>" : "<span></span>";
+            if (r.length < 2) d.className = "x-oh"; else if (r[2]) d.className = "x-hi";
+            d.firstChild.textContent = r[0];
+            if (r.length > 1) d.lastChild.textContent = r[1];
+            out.appendChild(d);
+          });
+        }
+        build();
+        open("scTool");
+      }
+
+      /* ---------- settings, themes, help ---------- */
+      var THEMES = {
+        Dark: "#000 #2c2c2e #3f3f44 #e86400 #1a0d00 #ff8a33 #fff #98989f #1d1d20 #fff",
+        "AMOLED black": "#000 #121212 #1e1e1e #e86400 #1a0d00 #ff8a33 #fff #8e8e93 #0a0a0a #fff",
+        Light: "#f2f2f7 #fff #e3e3e8 #e86400 #1a0d00 #b84d00 #000 #5f5f66 #d1d1d6 #fff",
+        "Blue ocean": "#06131f #12283d #1d3a57 #2f8fff #001a33 #6db3ff #eaf4ff #8aa4bd #0c1e30 #fff",
+        "Green mint": "#07140f #13291f #1e3d2f #2ecc8f #00180e #5fe3b0 #eafff6 #8db5a4 #0d2018 #002013",
+        Purple: "#110a1c #231836 #33244d #9b5cff #12002e #b98bff #f4eeff #a597bd #1a1229 #fff",
+        "Pink rose": "#1a0a12 #331625 #4a2236 #ff5c9a #2e0014 #ff8ab8 #ffeef5 #c09aab #26101b #2e0014",
+        Red: "#140606 #2e1313 #451d1d #e53935 #2a0000 #ff6b66 #fff0f0 #bf9a9a #210c0c #fff",
+        Teal: "#031615 #0f2c2a #1a403d #14b8a6 #00201d #4fd8c8 #e8fffc #8ab7b2 #0a2220 #00201d",
+        "Gold / black": "#000 #1a1a1a #2a2a2a #d4af37 #1a1400 #e8c65a #fff8e1 #a89f85 #121212 #1a1400",
+        Neon: "#05010d #140a24 #22113a #39ff14 #031000 #39ff14 #f0fff0 #9a9ab8 #0f0820 #031000",
+        "Liquid glass": "#0b1030 rgba(255,255,255,.12) rgba(255,255,255,.2) rgba(124,92,255,.78) #fff #c4b5ff #fff #c3c6dc rgba(255,255,255,.1) #fff",
+        "Gray minimal": "#1c1c1e #2c2c2e #3a3a3c #636366 #fff #c7c7cc #f2f2f7 #98989f #2a2a2c #fff",
+        Custom: "#000 #2c2c2e #3f3f44 #e86400 #1a0d00 #ff8a33 #fff #98989f #1d1d20 #fff"
+      };
+      var VARS = "bg key key2 op op-ink op-txt txt mut line opk".split(" ");
+      var FXD = { bounce: 70, glow: 70, blur: 70, glass: 30, speed: 50 };
+      var FXN = { bounce: "Bounce strength", glow: "Light / glow intensity", blur: "Glass blur amount", glass: "Glass transparency", speed: "Animation speed" };
+      var S = Object.assign({ theme: "Dark", accent: "#e86400", vib: "On", hs: "Medium", dp: "Auto", cmode: "Modern" }, get("calc.s") || {});
+      S.fx = Object.assign({}, FXD, S.fx);
+      function fxField(k) {
+        return { id: "fx-" + k, label: function () { return FXN[k] + " – " + (+S.fx[k] ? S.fx[k] + "%" : "off"); }, type: "range", get: function () { return S.fx[k]; },
+          set: function (v, x) { S.fx[k] = +x; applySettings(); document.querySelector('label[for="tf-fx-' + k + '"]').textContent = this.label(); } };
+      }
+      /* light spill from the pressed key; = sends an orange wave across the keypad */
+      /* every press: haptic tap, light spill at the touch point (it follows the finger), elastic bounce on rows and buttons */
+      var PRESS = "#pad button, #sci button, .trow, .pin, .tile, #toolForm .btn, #toolForm select, .tabs button, .ic, .btn, .fr, .thumb, .hist";
+      function spillAt(x, y) { var a = $("top").getBoundingClientRect(), el = $("spill"); el.style.setProperty("--sx", x - a.left + "px"); el.style.setProperty("--sy", y - a.top + "px"); }
+      document.addEventListener("pointerdown", function (e) {
+        var b = e.target.closest(PRESS);
+        if (!b) return;
+        var eq = b.getAttribute("data-k") === "=";
+        haptic(eq ? "medium" : "light");
+        if (+S.fx.bounce && b.matches(".trow, #toolForm .btn, .tabs button, .fr, .hist")) { b.classList.remove("x-boing"); void b.offsetWidth; b.classList.add("x-boing"); }
+        if (!+S.fx.glow || !b.matches("#pad button, #sci button, .trow, .tile, #toolForm .btn, #toolForm select, .tabs button, .fr")) return;
+        var el = $(eq ? "wave" : "spill");
+        if (eq) {
+          var c = $("calc").getBoundingClientRect(), r = b.getBoundingClientRect();
+          el.style.setProperty("--sx", r.left + r.width / 2 - c.left + "px");
+          el.style.setProperty("--sy", r.top + r.height / 2 - c.top + "px");
+        } else spillAt(e.clientX, e.clientY);
+        el.classList.remove("go"); void el.offsetWidth; el.classList.add("go");
+      });
+      document.addEventListener("pointermove", function (e) { if (e.buttons && $("spill").classList.contains("go")) spillAt(e.clientX, e.clientY); }, { passive: true });
+      document.addEventListener("animationend", function (e) { if (e.animationName === "x-boing") e.target.classList.remove("x-boing"); });
+      ["spill", "wave"].forEach(function (id) { $(id).addEventListener("animationend", function () { this.classList.remove("go"); }); });
+      new MutationObserver(function () { resEl.classList.remove("tick"); void resEl.offsetWidth; resEl.classList.add("tick"); })
+        .observe(resEl, { childList: true, characterData: true, subtree: true });
+      function applySettings() {
+        if (!(S.theme in THEMES)) S.theme = "Dark";
+        var v = (THEMES[S.theme] || THEMES.Dark).split(" ");
+        if (!/^#[0-9a-f]{6}$/i.test(S.accent)) S.accent = "#e86400";
+        if (S.theme === "Custom") {
+          var h = parseInt(S.accent.slice(1), 16), lum = 0.299 * (h >> 16) + 0.587 * ((h >> 8) & 255) + 0.114 * (h & 255);
+          var ink = lum > 150 ? "#000" : "#fff";
+          v[3] = v[5] = S.accent; v[4] = v[9] = ink;
+        }
+        VARS.forEach(function (n, i) { document.documentElement.style.setProperty("--" + n, v[i]); });
+        document.querySelector('meta[name="theme-color"]').content = v[0];
+        document.documentElement.style.colorScheme = S.theme === "Light" ? "light" : "dark";
+        document.documentElement.classList.toggle("lg", S.theme === "Liquid glass");
+        var f = S.fx, b = f.bounce / 100, R = document.documentElement.style;
+        R.setProperty("--press", (1 - 0.12 * b).toFixed(3));
+        HAP.on = S.vib === "On"; HAP.k = { Light: 0.7, Medium: 1, Strong: 1.6 }[S.hs] || 1;
+        R.setProperty("--spring", "cubic-bezier(.34," + (1 + 0.8 * b).toFixed(2) + ",.64,1)");
+        R.setProperty("--sheet", "cubic-bezier(.2,.9,.25," + (1 + 0.15 * b).toFixed(3) + ")");
+        R.setProperty("--glow", f.glow / 100);
+        R.setProperty("--blur", f.blur * 0.4 + "px");
+        R.setProperty("--mix", 100 - f.glass * 0.7 + "%");
+        R.setProperty("--tile", 100 - f.glass * 1.25 + "%");
+        R.setProperty("--dim", (0.4 - f.glass * 0.004).toFixed(3));
+        R.setProperty("--spd", f.speed ? (50 / f.speed).toFixed(3) : 1);
+        document.documentElement.classList.toggle("noanim", !f.speed);
+        if (["Simple", "Classic", "Modern"].indexOf(S.cmode) < 0) S.cmode = "Modern";
+        document.documentElement.classList.toggle("x-classic", S.cmode === "Classic");
+        $("btnSci").style.display = S.cmode === "Simple" ? "none" : "";
+        if (S.cmode === "Simple") { $("sci").classList.remove("on"); $("btnSci").classList.remove("on"); }
+        DP = S.dp === "Auto" ? null : +S.dp;
+        if (!done) show();
+        put("calc.s", S);
+      }
+      function setS(k) { return function (v, x) { S[k] = x; applySettings(); }; }
+      applySettings();
+
+      TOOLS.push(
+        {
+          name: "Settings", sub: "Calculator mode, theme, vibration, decimals, history",
+          fields: [
+            { id: "cmode", label: "Calculator mode", type: "select", options: function () { return ["Modern", "Classic", "Simple"]; }, get: function () { return S.cmode; }, set: setS("cmode") },
+            { id: "theme", label: "Theme", type: "select", options: function () { return Object.keys(THEMES); }, get: function () { return S.theme; }, set: setS("theme") },
+            { id: "accent", label: "Custom accent color", type: "color", get: function () { return S.accent; },
+              set: function (v, x) { S.accent = x; S.theme = v.theme = $("tf-theme").value = "Custom"; applySettings(); } },
+            { id: "vib", label: "Haptic feedback", type: "select", re: true, options: function () { return ["Off", "On"]; }, get: function () { return S.vib; }, set: setS("vib") },
+            { id: "hs", label: "Haptic strength", type: "select", show: function (v) { return v.vib === "On"; }, options: function () { return ["Light", "Medium", "Strong"]; }, get: function () { return S.hs; },
+              set: function (v, x) { S.hs = x; applySettings(); haptic("medium"); } },
+            { id: "dp", label: "Decimal places", type: "select", options: function () { return ["Auto", "2", "3", "4", "5", "6", "7", "8", "9", "10"]; }, get: function () { return S.dp; }, set: setS("dp") },
+            { id: "clr", label: "History", type: "button", text: "Clear history", run: function () { if (confirm("Clear all history?")) { calcHist = []; saveHist(); } } },
+            { id: "fxh", label: "Effects", type: "head" }
+          ].concat(Object.keys(FXD).map(fxField), [
+            { id: "fxr", label: "", type: "button", text: "Reset effects", run: function () { S.fx = Object.assign({}, FXD); applySettings(); renderTool(TOOLS.filter(function (t) { return t.name === "Settings"; })[0]); } }
+          ]),
+          calc: function () {
+            return [["History", calcHist.length + " calculations"], ["Vibration", navigator.vibrate ? "Supported" : "Not supported on this device"]];
+          },
+          note: function () { return LS ? "Settings are saved on this device." : "Settings last until you close the app."; }
+        },
+        {
+          name: "Help and about", sub: "Calculator – free, no ads", fields: [],
+          calc: function () { return [["Calculator", "Free, no ads"], ["Tools", "Tap ≡, then Tools; type to search"], ["Pin a tool", "Tap the pin beside it to keep it at the top of ≡"], ["Scientific keys", "Tap the wave icon"], ["History", "Tap the clock icon"]]; }
+        }
+      );
+
+      /* ---------- more tools ---------- */
+      function nums(s) {
+        var a = String(s).split(/[,;\s]+/).filter(Boolean).map(Number);
+        if (!a.length || a.some(isNaN)) throw new Error("bad");
+        return a;
+      }
+      function dd(s) { var d = new Date(s + "T00:00"); if (isNaN(d)) throw new Error("bad"); return d; }
+      function dt(s, t) { var d = new Date(s + "T" + (/^\d\d:\d\d/.test(t || "") ? t.slice(0, 5) : "00:00")); if (isNaN(d)) throw new Error("bad"); return d; }
+      function ymd(a, b) {
+        var y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth(), d = b.getDate() - a.getDate();
+        if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+        if (m < 0) { y--; m += 12; }
+        return y + " years, " + m + " months, " + d + " days";
+      }
+      function imag(a) { return (Math.abs(a - 1) < 1e-12 ? "" : fmt(a)) + "i"; }
+      function minor(m, i, j) { return m.filter(function (_, r) { return r !== i; }).map(function (row) { return row.filter(function (_, c) { return c !== j; }); }); }
+      function det(m) { return m.length === 1 ? m[0][0] : m[0].reduce(function (s, x, j) { return s + (j % 2 ? -1 : 1) * x * det(minor(m, 0, j)); }, 0); }
+      function mstr(m) { return m.map(function (r) { return "[" + r.map(fmt).join(", ") + "]"; }).join("\n"); }
+      function hm(h) { var H = Math.floor(h), M = Math.round((h - H) * 60); if (M === 60) { H++; M = 0; } return H + " h " + M + " min"; }
+
+      TOOLS.push(
+        {
+          name: "Interest", sub: "Simple, compound and SIP future value", grp: "Finance",
+          fields: [
+            { id: "mode", label: "Type", type: "select", re: true, options: function () { return ["Simple interest", "Compound interest", "SIP"]; } },
+            { id: "p", label: function (v) { return v.mode === "SIP" ? "Monthly investment" : "Principal"; }, type: "number", value: 10000 },
+            { id: "r", label: "Rate (% per year)", type: "number", value: 12 },
+            { id: "t", label: "Time (years)", type: "number", value: 1 },
+            { id: "f", label: "Compounded", type: "select", show: is("mode", "Compound interest"), options: function () { return ["Yearly", "Half-yearly", "Quarterly", "Monthly"]; } }
+          ],
+          calc: function (v) {
+            var P = parseFloat(v.p), r = parseFloat(v.r) / 100, t = parseFloat(v.t), A, inv;
+            if (v.mode === "SIP") {
+              var i = r / 12, n = Math.round(t * 12);
+              A = i === 0 ? P * n : P * ((Math.pow(1 + i, n) - 1) / i) * (1 + i); inv = P * n;
+              return [["Future value", n2(A)], ["Invested", n2(inv) + " (" + n + " months)"], ["Gains", n2(A - inv)]];
+            }
+            if (v.mode === "Simple interest") A = P * (1 + r * t);
+            else { var k = { Yearly: 1, "Half-yearly": 2, Quarterly: 4, Monthly: 12 }[v.f]; A = P * Math.pow(1 + r / k, k * t); }
+            return [["Interest", n2(A - P)], ["Amount", n2(A)]];
+          },
+          note: "SIP assumes monthly deposits at the start of each month."
+        },
+        {
+          name: "Date calculator", sub: "Time interval between date-times, add or subtract days", grp: "Daily", kw: "time interval duration difference hours minutes",
+          fields: [
+            { id: "mode", label: "Calculate", type: "select", re: true, options: function () { return ["Difference", "Add / subtract days"]; } },
+            { id: "a", label: function (v) { return v.mode === "Difference" ? "From" : "Start date"; }, type: "date", value: today },
+            { id: "ta", label: "From time", type: "time", value: "00:00", show: is("mode", "Difference") },
+            { id: "b", label: "To", type: "date", value: today.slice(0, 4) + "-12-31", show: is("mode", "Difference") },
+            { id: "tb", label: "To time", type: "time", value: "00:00", show: is("mode", "Difference") },
+            { id: "op", label: "Operation", type: "select", show: not("mode", "Difference"), options: function () { return ["Add", "Subtract"]; } },
+            { id: "n", label: "Days", type: "number", value: 30, show: not("mode", "Difference") }
+          ],
+          calc: function (v) {
+            var a = dd(v.a);
+            if (v.mode === "Difference") {
+              a = dt(v.a, v.ta); var b = dt(v.b, v.tb);
+              if (b < a) { var x = a; a = b; b = x; }
+              var mins = Math.round((b - a) / 6e4), days = Math.floor(mins / 1440);
+              var Y = b.getFullYear() - a.getFullYear(), M = b.getMonth() - a.getMonth(), D = b.getDate() - a.getDate(), H = b.getHours() - a.getHours(), I = b.getMinutes() - a.getMinutes();
+              if (I < 0) { H--; I += 60; }
+              if (H < 0) { D--; H += 24; }
+              if (D < 0) { M--; D += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+              if (M < 0) { Y--; M += 12; }
+              return [["Difference", Y + " years, " + M + " months, " + D + " days"], ["And", H + " hours, " + I + " minutes"],
+                ["Total days", n2(mins / 1440, 2)], ["Total hours", n2(mins / 60, 2)], ["Total minutes", mins.toLocaleString()], ["Weeks", Math.floor(days / 7) + " weeks, " + (days % 7) + " days"]];
+            }
+            var n = parseFloat(v.n);
+            if (!isFinite(n)) throw new Error("bad");
+            a.setDate(a.getDate() + (v.op === "Add" ? 1 : -1) * Math.round(n));
+            return [["Result", a.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })]];
+          }
+        },
+        {
+          name: "Number base", sub: "Binary, octal, decimal, hexadecimal", grp: "Converters",
+          fields: [
+            { id: "num", label: "Number", type: "text", value: "255" },
+            { id: "from", label: "From", type: "select", options: function () { return ["Decimal", "Binary", "Octal", "Hexadecimal"]; } }
+          ],
+          calc: function (v) {
+            var B = { Binary: 2, Octal: 8, Decimal: 10, Hexadecimal: 16 }, b = B[v.from];
+            var s = String(v.num).trim().replace(/[\s_]/g, "").toLowerCase(), neg = /^[-−]/.test(s);
+            if (neg) s = s.slice(1);
+            s = s.replace(b === 16 ? /^0x/ : b === 8 ? /^0o/ : b === 2 ? /^0b/ : /^$/, "");
+            var ok = { 2: /^[01]+$/, 8: /^[0-7]+$/, 10: /^\d+$/, 16: /^[0-9a-f]+$/ }[b];
+            if (!ok.test(s)) return [["Result", "Not a valid " + v.from.toLowerCase() + " number"]];
+            var n = BigInt(b === 10 ? s : (b === 16 ? "0x" : b === 8 ? "0o" : "0b") + s), sg = neg && n ? "−" : "";
+            return Object.keys(B).map(function (k) { return [k, sg + n.toString(B[k]).toUpperCase()]; })
+              .concat([["Bits", String(n.toString(2).length)]]);
+          }
+        },
+        {
+          name: "Equation solver", sub: "Linear, quadratic, two-variable system", grp: "Maths",
+          fields: [
+            { id: "mode", label: "Equation", type: "select", re: true, options: function () { return ["Linear: ax + b = 0", "Quadratic: ax² + bx + c = 0", "System: a₁x + b₁y = c₁, a₂x + b₂y = c₂"]; } },
+            { id: "a", label: "a", type: "number", value: 1, show: function (v) { return v.mode[0] !== "S"; } },
+            { id: "b", label: "b", type: "number", value: 0, show: function (v) { return v.mode[0] !== "S"; } },
+            { id: "c", label: "c", type: "number", value: 1, show: function (v) { return v.mode[0] === "Q"; } },
+            { id: "a1", label: "a₁", type: "number", value: 2, show: function (v) { return v.mode[0] === "S"; } },
+            { id: "b1", label: "b₁", type: "number", value: 3, show: function (v) { return v.mode[0] === "S"; } },
+            { id: "c1", label: "c₁", type: "number", value: 8, show: function (v) { return v.mode[0] === "S"; } },
+            { id: "a2", label: "a₂", type: "number", value: 1, show: function (v) { return v.mode[0] === "S"; } },
+            { id: "b2", label: "b₂", type: "number", value: -1, show: function (v) { return v.mode[0] === "S"; } },
+            { id: "c2", label: "c₂", type: "number", value: -1, show: function (v) { return v.mode[0] === "S"; } }
+          ],
+          calc: function (v) {
+            var p = function (k) { var x = parseFloat(v[k]); if (!isFinite(x)) throw new Error("bad"); return x; };
+            if (v.mode[0] === "S") {
+              var a1 = p("a1"), b1 = p("b1"), c1 = p("c1"), a2 = p("a2"), b2 = p("b2"), c2 = p("c2"), D = a1 * b2 - a2 * b1;
+              if (D === 0) return [["Result", a1 * c2 - a2 * c1 === 0 && c1 * b2 - c2 * b1 === 0 ? "Infinitely many solutions" : "No solution"]];
+              return [["x", fmt((c1 * b2 - c2 * b1) / D)], ["y", fmt((a1 * c2 - a2 * c1) / D)], ["Determinant", fmt(D)]];
+            }
+            var a = p("a"), b = p("b"), c = v.mode[0] === "Q" ? p("c") : 0;
+            if (v.mode[0] === "L" || a === 0) {
+              var A = v.mode[0] === "L" ? a : b, B = v.mode[0] === "L" ? b : c;
+              if (A === 0) return [["Result", B === 0 ? "Every x is a solution" : "No solution"]];
+              return [["x", fmt(-B / A)]];
+            }
+            var d = b * b - 4 * a * c, re = -b / (2 * a);
+            if (d >= 0) {
+              var r = Math.sqrt(d);
+              return [["x₁", fmt((-b + r) / (2 * a))], ["x₂", fmt((-b - r) / (2 * a))], ["Discriminant", fmt(d)], ["Roots", d === 0 ? "Real, equal" : "Real, distinct"]];
+            }
+            var im = Math.abs(Math.sqrt(-d) / (2 * a)), z = Math.abs(re) < 1e-12;
+            return [["Roots", (z ? "±" : fmt(re) + " ± ") + imag(im)], ["x₁", z ? imag(im) : fmt(re) + " + " + imag(im)], ["x₂", z ? "−" + imag(im) : fmt(re) + " − " + imag(im)], ["Discriminant", fmt(d)]];
+          }
+        },
+        {
+          name: "Matrix", sub: "2×2 or 3×3: determinant, inverse, transpose", grp: "Maths",
+          fields: [
+            { id: "n", label: "Size", type: "select", re: true, options: function () { return ["2×2", "3×3"]; },
+              set: function (v, x) { var d = x === "3×3" ? ["2, 1, 1", "1, 3, 2", "1, 0, 0"] : ["1, 2", "3, 4", ""]; v.r1 = d[0]; v.r2 = d[1]; v.r3 = d[2]; } },
+            { id: "r1", label: "Row 1 (comma separated)", type: "text", value: "1, 2" },
+            { id: "r2", label: "Row 2", type: "text", value: "3, 4" },
+            { id: "r3", label: "Row 3", type: "text", value: "", show: is("n", "3×3") }
+          ],
+          calc: function (v) {
+            var n = v.n === "3×3" ? 3 : 2, m = [v.r1, v.r2, v.r3].slice(0, n).map(nums);
+            if (m.some(function (r) { return r.length !== n; })) return [["Result", "Enter " + n + " numbers in each row"]];
+            var D = det(m), T = m[0].map(function (_, j) { return m.map(function (r) { return r[j]; }); });
+            var inv = D === 0 ? "None (determinant is 0)" : mstr(m.map(function (r, i) { return r.map(function (_, j) { return ((i + j) % 2 ? -1 : 1) * det(minor(m, j, i)) / D; }); }));
+            return [["Determinant", fmt(D)], ["Transpose", mstr(T)], ["Inverse", inv]];
+          }
+        },
+        {
+          name: "Statistics", sub: "Average: mean, median, mode, variance from a list", grp: "Maths", kw: "average avg",
+          fields: [{ id: "list", label: "Numbers (comma separated)", type: "text", value: "4, 8, 15, 16, 23, 42, 8" }],
+          calc: function (v) {
+            var a = nums(v.list).sort(function (x, y) { return x - y; }), n = a.length, sum = a.reduce(function (s, x) { return s + x; }, 0), mean = sum / n;
+            var med = n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2, cnt = {}, top = 0;
+            a.forEach(function (x) { cnt[x] = (cnt[x] || 0) + 1; top = Math.max(top, cnt[x]); });
+            var mode = top < 2 ? "None" : Object.keys(cnt).filter(function (k) { return cnt[k] === top; }).map(Number).map(fmt).join(", ");
+            var ss = a.reduce(function (s, x) { return s + (x - mean) * (x - mean); }, 0);
+            return [["Count", String(n)], ["Sum", fmt(sum)], ["Mean", fmt(mean)], ["Median", fmt(med)], ["Mode", mode], ["Range", fmt(a[n - 1] - a[0])],
+              ["Variance (population)", fmt(ss / n)], ["Std dev (population)", fmt(Math.sqrt(ss / n))],
+              ["Variance (sample)", n > 1 ? fmt(ss / (n - 1)) : "—"], ["Std dev (sample)", n > 1 ? fmt(Math.sqrt(ss / (n - 1))) : "—"]];
+          }
+        },
+        {
+          name: "Tip and bill split", sub: "Tip, total and share per person", grp: "Daily",
+          fields: [
+            { id: "bill", label: "Bill amount", type: "number", value: 2400 },
+            { id: "tip", label: "Tip (%)", type: "number", value: 10 },
+            { id: "ppl", label: "People", type: "number", value: 4 }
+          ],
+          calc: function (v) {
+            var b = parseFloat(v.bill), t = (b * parseFloat(v.tip)) / 100, p = Math.max(1, Math.round(parseFloat(v.ppl)) || 1);
+            return [["Tip", n2(t)], ["Total", n2(b + t)], ["Per person (" + p + ")", n2((b + t) / p)], ["Tip per person", n2(t / p)]];
+          }
+        },
+        {
+          name: "Fuel cost", sub: "Trip cost from distance, mileage and price", grp: "Daily",
+          fields: [
+            { id: "d", label: "Distance (km)", type: "number", value: 250 },
+            { id: "m", label: "Mileage (km per litre)", type: "number", value: 15 },
+            { id: "p", label: "Fuel price (per litre)", type: "number", value: 105 }
+          ],
+          calc: function (v) {
+            var d = parseFloat(v.d), l = d / parseFloat(v.m), c = l * parseFloat(v.p);
+            return [["Fuel needed", n2(l) + " L"], ["Trip cost", n2(c)], ["Cost per km", n2(c / d)], ["Round trip", n2(c * 2)]];
+          }
+        },
+        {
+          name: "Speed, distance, time", sub: "Solve for any one of the three", grp: "Daily",
+          fields: [
+            { id: "solve", label: "Find", type: "select", re: true, options: function () { return ["Speed", "Distance", "Time"]; } },
+            { id: "d", label: "Distance (km)", type: "number", value: 120, show: not("solve", "Distance") },
+            { id: "s", label: "Speed (km/h)", type: "number", value: 60, show: not("solve", "Speed") },
+            { id: "t", label: "Time (hours)", type: "number", value: 2, show: not("solve", "Time") }
+          ],
+          calc: function (v) {
+            var d = parseFloat(v.d), s = parseFloat(v.s), t = parseFloat(v.t);
+            if (v.solve === "Speed") return [["Speed", n2(d / t) + " km/h"], ["In m/s", n2(d / t / 3.6)], ["In mph", n2(d / t / 1.609344)]];
+            if (v.solve === "Distance") return [["Distance", n2(s * t) + " km"], ["In miles", n2((s * t) / 1.609344)]];
+            return [["Time", n2(d / s) + " h"], ["That is", hm(d / s)]];
+          }
+        },
+        {
+          name: "Marks and CGPA", sub: "Percentage, average, CGPA to %", grp: "Basic",
+          fields: [
+            { id: "mode", label: "Calculate", type: "select", re: true, options: function () { return ["Marks percentage", "CGPA to percentage"]; } },
+            { id: "marks", label: "Marks obtained (comma separated)", type: "text", value: "78, 85, 90, 72, 88", show: is("mode", "Marks percentage") },
+            { id: "max", label: "Maximum marks per subject", type: "number", value: 100, show: is("mode", "Marks percentage") },
+            { id: "cgpa", label: "CGPA (out of 10)", type: "number", value: 8.2, show: is("mode", "CGPA to percentage") }
+          ],
+          calc: function (v) {
+            if (v.mode === "CGPA to percentage") return [["Percentage", n2(parseFloat(v.cgpa) * 9.5) + "%"]];
+            var a = nums(v.marks), tot = a.reduce(function (s, x) { return s + x; }, 0), mx = parseFloat(v.max) * a.length;
+            return [["Total", fmt(tot) + " / " + fmt(mx)], ["Percentage", n2((tot / mx) * 100) + "%"], ["Average per subject", n2(tot / a.length)], ["Subjects", String(a.length)]];
+          },
+          note: function () { return "CGPA to percentage uses the common ×9.5 rule."; }
+        },
+        {
+          name: "Discount stack and profit/loss", sub: "Discount on discount, profit or loss %", grp: "Basic",
+          fields: [
+            { id: "mode", label: "Calculate", type: "select", re: true, options: function () { return ["Discount stack", "Profit / loss"]; } },
+            { id: "price", label: "Price", type: "number", value: 2000, show: is("mode", "Discount stack") },
+            { id: "ds", label: "Discounts in % (comma separated)", type: "text", value: "20, 10", show: is("mode", "Discount stack") },
+            { id: "cp", label: "Cost price", type: "number", value: 800, show: is("mode", "Profit / loss") },
+            { id: "sp", label: "Selling price", type: "number", value: 1000, show: is("mode", "Profit / loss") }
+          ],
+          calc: function (v) {
+            if (v.mode === "Discount stack") {
+              var p = parseFloat(v.price), f = nums(v.ds).reduce(function (x, d) { return x * (1 - d / 100); }, p);
+              return [["Final price", n2(f)], ["You save", n2(p - f)], ["Effective discount", n2((1 - f / p) * 100) + "%"]];
+            }
+            var cp = parseFloat(v.cp), g = parseFloat(v.sp) - cp;
+            return [[g >= 0 ? "Profit" : "Loss", n2(Math.abs(g))], [(g >= 0 ? "Profit" : "Loss") + " %", n2((Math.abs(g) / cp) * 100) + "%"], ["Margin on selling price", n2((g / parseFloat(v.sp)) * 100) + "%"]];
+          }
+        }
+      );
+
+      /* ---------- maths, shapes, sizes, shopping, health: all fields + compute fn on the shared renderer ---------- */
+      function need(v, k) { var x = parseFloat(v[k]); if (!isFinite(x)) throw new Error("bad"); return x; }
+      function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { var t = a % b; a = b; b = t; } return a; }
+      function frac(p, q) { if (!q) throw new Error("bad"); if (q < 0) { p = -p; q = -q; } var g = gcd(p, q) || 1; return [p / g, q / g]; }
+      function fstr(f) { return f[1] === 1 ? String(f[0]) : f[0] + "/" + f[1]; }
+      function mixed(f) { var p = Math.abs(f[0]), q = f[1], w = Math.floor(p / q), s = f[0] < 0 ? "−" : ""; return q === 1 || !w ? fstr(f) : s + w + (p % q ? " " + (p % q) + "/" + q : ""); }
+      function cz(x) { return Math.abs(x) < 1e-12 ? 0 : x; }
+      function cx(re, im) { re = cz(re); im = cz(im); return !im ? fmt(re) : (re ? fmt(re) + (im < 0 ? " − " : " + ") : im < 0 ? "−" : "") + fmt(Math.abs(im)) + "i"; }
+      function isPr(n) { if (n < 2) return false; if (n % 2 === 0) return n === 2; for (var i = 3; i * i <= n; i += 2) if (n % i === 0) return false; return true; }
+      function sup(e) { return e > 1 ? String(e).replace(/\d/g, function (d) { return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]; }) : ""; }
+      function opSel(id) { return { id: id || "op", label: "Operation", type: "select", options: function () { return ["+", "−", "×", "÷"]; } }; }
+      function numF(id, label, value, show) { return { id: id, label: label, type: "number", value: value, show: show }; }
+      function selF(id, label, opts, re, show) { return { id: id, label: label, type: "select", re: re, show: show, options: function () { return opts; } }; }
+      function shapeTool(name, sub, T, kw) {
+        return {
+          name: name, sub: sub, grp: "Maths", kw: kw,
+          fields: [selF("shape", "Shape", Object.keys(T), true)].concat([0, 1, 2, 3, 4].map(function (i) {
+            return { id: "d" + i, type: "number", value: [5, 4, 3, 3, 3][i], label: function (v) { return T[v.shape][0][i]; }, show: function (v) { return T[v.shape][0].length > i; } };
+          })),
+          calc: function (v) {
+            var s = T[v.shape], x = s[0].map(function (_, i) { var n = need(v, "d" + i); if (n <= 0) throw new Error("bad"); return n; });
+            return s[1].apply(null, x).map(function (r) { return typeof r[1] === "number" ? [r[0], fmt(r[1])] : r; });
+          },
+          note: "Use any one unit for every length; areas come out in that unit squared, volumes cubed."
+        };
+      }
+      /* a size chart: pick a system and a size, see the same row in every system */
+      function sizeTool(name, sub, T, pick, note) {
+        var sys = Object.keys(T);
+        return {
+          name: name, sub: sub, grp: "Converters", note: note,
+          fields: [{ id: "from", label: "From", type: "select", re: true, options: function () { return sys; }, set: function (v, x) { if (v._i >= 0) v.size = T[x][v._i]; } },
+            { id: "size", label: "Size", type: "select", pick: pick, options: function (v) { return T[v.from]; } }],
+          calc: function (v) {
+            var i = v._i = T[v.from].indexOf(v.size);
+            return sys.map(function (k) { return [k, T[k][i], k === v.from]; });
+          }
+        };
+      }
+      var PI = Math.PI, hyp = Math.hypot;
+      var SH2 = {
+        Circle: [["Radius"], function (r) { return [["Area", PI * r * r], ["Circumference", 2 * PI * r], ["Diameter", 2 * r]]; }],
+        Square: [["Side"], function (a) { return [["Area", a * a], ["Perimeter", 4 * a], ["Diagonal", a * Math.SQRT2]]; }],
+        Rectangle: [["Length", "Width"], function (l, w) { return [["Area", l * w], ["Perimeter", 2 * (l + w)], ["Diagonal", hyp(l, w)]]; }],
+        "Triangle (base, height)": [["Base", "Height"], function (b, h) { return [["Area", b * h / 2], ["Perimeter", "Needs three sides: use Triangle (3 sides)"]]; }],
+        "Triangle (3 sides, Heron)": [["Side a", "Side b", "Side c"], function (a, b, c) {
+          var s = (a + b + c) / 2, q = s * (s - a) * (s - b) * (s - c);
+          return q <= 0 ? [["Result", "These sides don't make a triangle"]] : [["Area", Math.sqrt(q)], ["Perimeter", 2 * s], ["Semi-perimeter", s]];
+        }],
+        Parallelogram: [["Base", "Side", "Height"], function (b, a, h) { return [["Area", b * h], ["Perimeter", 2 * (a + b)]]; }],
+        Trapezium: [["Parallel side a", "Parallel side b", "Height", "Leg c", "Leg d"], function (a, b, h, c, d) { return [["Area", (a + b) / 2 * h], ["Perimeter", a + b + c + d]]; }],
+        Rhombus: [["Diagonal p", "Diagonal q"], function (p, q) { var s = hyp(p / 2, q / 2); return [["Area", p * q / 2], ["Perimeter", 4 * s], ["Side", s]]; }],
+        Ellipse: [["Semi-major axis a", "Semi-minor axis b"], function (a, b) { return [["Area", PI * a * b], ["Perimeter (Ramanujan)", PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)))]]; }]
+      };
+      var SH3 = {
+        Cube: [["Side"], function (a) { return [["Volume", a * a * a], ["Total surface area", 6 * a * a], ["Lateral surface area", 4 * a * a]]; }],
+        Cuboid: [["Length", "Width", "Height"], function (l, w, h) { return [["Volume", l * w * h], ["Total surface area", 2 * (l * w + w * h + h * l)], ["Lateral surface area", 2 * h * (l + w)]]; }],
+        Sphere: [["Radius"], function (r) { return [["Volume", 4 / 3 * PI * r * r * r], ["Surface area (all curved)", 4 * PI * r * r]]; }],
+        Hemisphere: [["Radius"], function (r) { return [["Volume", 2 / 3 * PI * r * r * r], ["Total surface area", 3 * PI * r * r], ["Curved surface area", 2 * PI * r * r]]; }],
+        Cylinder: [["Radius", "Height"], function (r, h) { return [["Volume", PI * r * r * h], ["Total surface area", 2 * PI * r * (r + h)], ["Curved surface area", 2 * PI * r * h]]; }],
+        Cone: [["Radius", "Height"], function (r, h) { var l = hyp(r, h); return [["Volume", PI * r * r * h / 3], ["Total surface area", PI * r * (r + l)], ["Curved surface area", PI * r * l], ["Slant height", l]]; }],
+        "Pyramid (square base)": [["Base side", "Height"], function (a, h) { var s = hyp(h, a / 2); return [["Volume", a * a * h / 3], ["Total surface area", a * a + 2 * a * s], ["Lateral surface area", 2 * a * s], ["Slant height", s]]; }]
+      };
+      var UKS = [3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 12, 13];
+      var SHOE = {
+        UK: UKS.map(String),
+        "US men": UKS.map(function (x) { return String(x + 1); }),
+        "US women": UKS.map(function (x) { return String(x + 2.5); }),
+        EU: [35.5, 36, 37, 37.5, 38, 39, 40, 40.5, 41, 42, 42.5, 43, 44, 44.5, 45, 45.5, 46, 47, 48].map(String),
+        "Foot length (cm)": [22, 22.4, 22.9, 23.3, 23.7, 24.1, 24.5, 25, 25.4, 25.8, 26.2, 26.7, 27.1, 27.5, 27.9, 28.3, 28.8, 29.6, 30.5].map(function (x) { return x.toFixed(1); })
+      };
+      var USR = []; for (var ri = 3; ri <= 13; ri += 0.5) USR.push(ri);
+      var RING = {
+        India: USR.map(function (u) { return String(Math.round(PI * (11.63 + 0.8128 * u) - 39.5)); }),
+        US: USR.map(String),
+        "UK (letters)": "F G H I J½ K½ L½ M½ N½ O½ P½ Q½ R½ S½ T½ U½ V½ W½ X½ Z Z+1".split(" "),
+        "Inside diameter (mm)": USR.map(function (u) { return (11.63 + 0.8128 * u).toFixed(1); }),
+        "Inside circumference (mm)": USR.map(function (u) { return (PI * (11.63 + 0.8128 * u)).toFixed(1); })
+      };
+      var UPU = { g: ["m", 1], kg: ["m", 1000], oz: ["m", 28.3495], lb: ["m", 453.592], ml: ["v", 1], L: ["v", 1000], "fl oz": ["v", 29.5735], pcs: ["c", 1] };
+      var UPN = { m: [1000, "kg"], v: [1000, "L"], c: [1, "piece"] };
+      var ACT = { "Sedentary (×1.2)": 1.2, "Light (×1.375)": 1.375, "Moderate (×1.55)": 1.55, "Active (×1.725)": 1.725, "Very active (×1.9)": 1.9 };
+      var RN = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+      function isF(k, x) { return function (v) { return v[k] === x; }; }
+
+      TOOLS.push(
+        {
+          name: "Fraction calculator", sub: "a/b + − × ÷ c/d, simplified, mixed and decimal", grp: "Maths", kw: "fractions",
+          fields: [numF("a", "First numerator a", 1), numF("b", "First denominator b", 2), opSel(), numF("c", "Second numerator c", 3), numF("d", "Second denominator d", 4)],
+          calc: function (v) {
+            var a = need(v, "a"), b = need(v, "b"), c = need(v, "c"), d = need(v, "d");
+            if ([a, b, c, d].some(function (x) { return !Number.isInteger(x); })) return [["Result", "Use whole numbers"]];
+            if (!b || !d || (v.op === "÷" && !c)) return [["Result", "Can't divide by zero"]];
+            var f = frac.apply(null, { "+": [a * d + c * b, b * d], "−": [a * d - c * b, b * d], "×": [a * c, b * d], "÷": [a * d, b * c] }[v.op]);
+            return [[a + "/" + b + " " + v.op + " " + c + "/" + d, fstr(f), 1], ["Mixed number", mixed(f)], ["Decimal", fmt(f[0] / f[1])]];
+          }
+        },
+        {
+          name: "Complex numbers", sub: "(a+bi) + − × ÷ (c+di), modulus, argument, conjugate", grp: "Maths", kw: "complex imaginary",
+          fields: [numF("a", "a (real)", 3), numF("b", "b (imaginary)", 4), opSel(), numF("c", "c (real)", 1), numF("d", "d (imaginary)", -2)],
+          calc: function (v) {
+            var a = need(v, "a"), b = need(v, "b"), c = need(v, "c"), d = need(v, "d"), n = c * c + d * d;
+            if (v.op === "÷" && !n) return [["Result", "Can't divide by zero"]];
+            var z = { "+": [a + c, b + d], "−": [a - c, b - d], "×": [a * c - b * d, a * d + b * c], "÷": [(a * c + b * d) / n, (b * c - a * d) / n] }[v.op];
+            return [["(" + cx(a, b) + ") " + v.op + " (" + cx(c, d) + ")", cx(z[0], z[1]), 1], ["Modulus |z|", fmt(hyp(z[0], z[1]))],
+              ["Argument", z[0] || z[1] ? fmt(cz(Math.atan2(z[1], z[0]) * 180 / PI)) + "°" : "Undefined for 0"], ["Conjugate", cx(z[0], -z[1])],
+              ["|a+bi|", fmt(hyp(a, b))], ["|c+di|", fmt(hyp(c, d))]];
+          }
+        },
+        {
+          name: "Ratio and proportion", sub: "Simplify a:b, solve a:b = c:x", grp: "Maths", kw: "ratio proportion",
+          fields: [selF("mode", "Calculate", ["Simplify a : b", "Solve a : b = c : x"], true), numF("a", "a", 12), numF("b", "b", 18), numF("c", "c", 10, isF("mode", "Solve a : b = c : x"))],
+          calc: function (v) {
+            var a = need(v, "a"), b = need(v, "b");
+            if (v.mode === "Solve a : b = c : x") {
+              var c = need(v, "c"); if (!a) return [["x", "a can't be 0"]];
+              return [["x", fmt(b * c / a), 1], ["Proportion", fmt(a) + " : " + fmt(b) + " = " + fmt(c) + " : " + fmt(b * c / a)]];
+            }
+            var k = Math.min(9, Math.max((String(v.a).split(".")[1] || "").length, (String(v.b).split(".")[1] || "").length)), m = Math.pow(10, k);
+            var A = Math.round(a * m), B = Math.round(b * m), g = gcd(A, B) || 1;
+            return [["Simplified", A / g + " : " + B / g, 1], ["As 1 : n", "1 : " + (a ? fmt(b / a) : "—")], ["As n : 1", (b ? fmt(a / b) : "—") + " : 1"],
+              ["Shares of the total", a + b ? n2(a / (a + b) * 100) + "% and " + n2(b / (a + b) * 100) + "%" : "—"]];
+          }
+        },
+        {
+          name: "Decimal to fraction", sub: "0.75 → 3/4, 0.333333 → 1/3 by continued fractions", grp: "Maths", kw: "convert decimal fraction",
+          fields: [{ id: "x", label: "Decimal", type: "text", value: "0.333333" }],
+          calc: function (v) {
+            var s = String(v.x).trim().replace("−", "-"), x = Number(s);
+            if (!s || !isFinite(x)) return [["Result", "Enter a decimal such as 0.75"]];
+            var k = Math.min(15, (s.replace(/e.*$/i, "").split(".")[1] || "").length), tol = k ? 0.5 * Math.pow(10, -k) : 1e-12, ax = Math.abs(x), sg = x < 0 ? -1 : 1;
+            var h1 = 1, h0 = 0, k1 = 0, k0 = 1, y = ax, cv = [];
+            for (var i = 0; i < 40; i++) {
+              var t = Math.floor(y), h = t * h1 + h0, q = t * k1 + k0;
+              h0 = h1; h1 = h; k0 = k1; k1 = q; cv.push(h + "/" + q);
+              if (Math.abs(ax - h / q) < tol || y - t < 1e-12 || q > 1e12) break;
+              y = 1 / (y - t);
+            }
+            var f = frac(sg * h1, k1), m = Math.pow(10, k), e = frac(sg * Math.round(ax * m), m);
+            return [["Fraction", fstr(f), 1], ["Mixed number", mixed(f)], ["Exact from the digits typed", fstr(e)], ["Check", fmt(f[0] / f[1])], ["Convergents", cv.join(", ")]];
+          }
+        },
+        {
+          name: "Prime checker", sub: "Is it prime, prime factors, next prime (up to 10¹²)", grp: "Maths", kw: "prime factorization factors",
+          fields: [numF("n", "Whole number", 360)],
+          calc: function (v) {
+            var n = need(v, "n");
+            if (!Number.isInteger(n) || n < 0 || n > 1e12) return [["Result", "Enter a whole number from 0 to 1,000,000,000,000"]];
+            var f = [], m = n, nx = n + 1;
+            for (var d = 2; d * d <= m; d += d === 2 ? 1 : 2) { var e = 0; while (m % d === 0) { m /= d; e++; } if (e) f.push(d + sup(e)); }
+            if (m > 1) f.push(String(m));
+            while (!isPr(nx)) nx++;
+            return [["Is " + n.toLocaleString() + " prime?", n < 2 ? "No" : f.length === 1 && f[0] === String(n) ? "Yes" : "No", 1],
+              ["Prime factorization", n < 2 ? "—" : f.join(" × ")], ["Next prime", nx.toLocaleString()]];
+          },
+          note: "Checked by trial division."
+        },
+        shapeTool("2D shapes", "Area and perimeter: circle, square, rectangle, triangle, parallelogram, trapezium, rhombus, ellipse", SH2, "area perimeter geometry"),
+        shapeTool("3D shapes", "Volume and surface area: cube, cuboid, sphere, hemisphere, cylinder, cone, pyramid", SH3, "volume surface area geometry"),
+        sizeTool("Shoe size", "UK, US men, US women, EU, foot length in cm", SHOE, 8, "Standard adult chart; brands vary by up to half a size."),
+        sizeTool("Ring size", "India, US, UK letters, inside diameter and circumference", RING, 8, "Standard chart; measure a ring that fits for the best match."),
+        {
+          name: "Roman numerals", sub: "Numbers to Roman and back, 1 to 3999", grp: "Converters", kw: "roman",
+          fields: [selF("mode", "Convert", ["Number → Roman", "Roman → Number"], true),
+            { id: "x", label: function (v) { return v.mode[0] === "N" ? "Number (1 to 3999)" : "Roman numeral"; }, type: "text", value: "2024" }],
+          calc: function (v) {
+            var s = String(v.x).trim().toUpperCase();
+            if (v.mode[0] === "N") {
+              var n = Number(s); if (!Number.isInteger(n) || n < 1 || n > 3999) return [["Result", "Enter a whole number from 1 to 3999"]];
+              var r = ""; RN.forEach(function (p) { while (n >= p[0]) { r += p[1]; n -= p[0]; } });
+              return [["Roman", r, 1]];
+            }
+            if (!s || !/^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/.test(s)) return [["Result", "Not a valid Roman numeral"]];
+            var t = 0, i = 0; RN.forEach(function (p) { while (s.substr(i, p[1].length) === p[1]) { t += p[0]; i += p[1].length; } });
+            return [["Number", String(t), 1]];
+          }
+        },
+        {
+          name: "Sales tax", sub: "Add or remove tax %, see the tax amount", grp: "Basic", kw: "vat gst tax",
+          fields: [selF("mode", "Calculate", ["Add tax", "Remove tax"]), numF("p", "Price", 100), numF("r", "Tax rate (%)", 8.25)],
+          calc: function (v) {
+            var p = need(v, "p"), r = need(v, "r") / 100, net = v.mode === "Add tax" ? p : p / (1 + r), gross = net * (1 + r);
+            return [["Price before tax", n2(net)], ["Tax", n2(gross - net), 1], ["Price with tax", n2(gross)]];
+          }
+        },
+        {
+          name: "Unit price compare", sub: "Up to 3 items: price per unit, best value marked", grp: "Basic", kw: "best value shopping per kg",
+          fields: [1, 2, 3].reduce(function (a, i) {
+            return a.concat([{ id: "h" + i, label: "Item " + i, type: "head" }, numF("p" + i, "Price", ["", 120, 200, ""][i]), numF("q" + i, "Quantity", ["", 500, 1, ""][i]),
+              { id: "u" + i, label: "Unit", type: "select", pick: i === 2 ? 1 : 0, options: function () { return Object.keys(UPU); } }]);
+          }, []),
+          calc: function (v) {
+            var it = [1, 2, 3].map(function (i) {
+              var p = parseFloat(v["p" + i]), q = parseFloat(v["q" + i]), u = UPU[v["u" + i]];
+              return p >= 0 && q > 0 ? { i: i, k: u[0], pp: p / (q * u[1]) * UPN[u[0]][0] } : null;
+            }).filter(Boolean);
+            if (!it.length) return [["Result", "Enter a price and quantity"]];
+            var best = {}, cnt = {}; it.forEach(function (x) { cnt[x.k] = (cnt[x.k] || 0) + 1; if (!best[x.k] || x.pp < best[x.k].pp) best[x.k] = x; });
+            var rows = it.map(function (x) { var b = cnt[x.k] > 1 && best[x.k] === x; return ["Item " + x.i, n2(x.pp) + " per " + UPN[x.k][1] + (b ? "  ✓ best value" : ""), b]; });
+            if (Object.keys(best).length > 1) rows.push(["Note", "Weight, volume and pieces are compared separately"]);
+            return rows;
+          }
+        },
+        {
+          name: "Daily calorie burn", sub: "BMR (Mifflin-St Jeor) × activity level", grp: "Health", kw: "calories tdee bmr",
+          fields: [selF("sex", "Sex", ["Male", "Female"]), numF("age", "Age (years)", 30), numF("w", "Weight (kg)", 70), numF("h", "Height (cm)", 175),
+            { id: "act", label: "Activity level", type: "select", pick: 2, options: function () { return Object.keys(ACT); } }],
+          calc: function (v) {
+            var bmr = 10 * need(v, "w") + 6.25 * need(v, "h") - 5 * need(v, "age") + (v.sex === "Male" ? 5 : -161), t = bmr * ACT[v.act];
+            return [["BMR", n2(bmr, 0) + " kcal/day"], ["Daily calorie burn", n2(t, 0) + " kcal/day", 1], ["Lose about 0.5 kg a week", n2(t - 500, 0) + " kcal/day"], ["Gain about 0.5 kg a week", n2(t + 500, 0) + " kcal/day"]];
+          }
+        },
+        {
+          name: "Body fat %", sub: "US Navy method, cm", grp: "Health", kw: "body fat navy",
+          fields: [selF("sex", "Sex", ["Male", "Female"], true), numF("h", "Height (cm)", 175), numF("n", "Neck (cm)", 38), numF("wa", "Waist (cm)", 85),
+            numF("hip", "Hip (cm)", 95, isF("sex", "Female")), numF("w", "Weight (kg, optional)", 70)],
+          calc: function (v) {
+            var h = need(v, "h"), n = need(v, "n"), wa = need(v, "wa"), m = v.sex === "Male", L = Math.log10;
+            var x = m ? wa - n : wa + need(v, "hip") - n;
+            if (x <= 0) return [["Result", "Waist must be larger than neck"]];
+            var bf = m ? 495 / (1.0324 - 0.19077 * L(x) + 0.15456 * L(h)) - 450 : 495 / (1.29579 - 0.35004 * L(x) + 0.221 * L(h)) - 450;
+            var c = (m ? [6, 14, 18, 25] : [14, 21, 25, 32]).filter(function (t) { return bf >= t; }).length;
+            var rows = [["Body fat", n2(bf, 1) + "%", 1], ["Category", ["Essential fat", "Athletes", "Fitness", "Average", "Obese"][c]]], w = parseFloat(v.w);
+            if (w > 0) rows.push(["Fat mass", n2(w * bf / 100, 1) + " kg"], ["Lean mass", n2(w * (1 - bf / 100), 1) + " kg"]);
+            return rows;
+          },
+          note: "Measure the neck below the larynx, the waist at the navel (men) or narrowest point (women), and the hips at the widest point."
+        }
+      );
+
+      var GRP = { "Unit converter": "Converters", "Currency converter": "Converters", "Percentage, discount and GST": "Basic", Age: "Daily", BMI: "Daily", EMI: "Finance", Graph: "Maths", Settings: "Settings", "Help and about": "Settings" };
+      /* ≡ menu: pinned tools, then Tools / History / Settings / Help; Tools opens a searchable list with pins */
+      function tool(n) { return TOOLS.filter(function (t) { return t.name === n; })[0]; }
+      var PINS = (get("calc.pins") || []).filter(tool);
+      function isPin(t) { return PINS.indexOf(t.name) >= 0; }
+      function togglePin(t) {
+        PINS = isPin(t) ? PINS.filter(function (n) { return n !== t.name; }) : PINS.concat(t.name);
+        put("calc.pins", PINS); drawMenu();
+      }
+      var PIN_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6z" /><path d="M12 13v8" /></svg>';
+      function rowBtn(h, p, fn) {
+        var b = document.createElement("button");
+        b.className = "go"; b.innerHTML = "<h3></h3><p></p>";
+        b.firstChild.textContent = h; b.lastChild.textContent = p;
+        b.addEventListener("click", fn);
+        return b;
+      }
+      function toolRow(t) {
+        var r = document.createElement("div");
+        r.className = "item trow";
+        r.appendChild(rowBtn(t.name, t.sub, function () { renderTool(t); }));
+        var p = document.createElement("button");
+        p.className = "pin"; p.innerHTML = PIN_SVG;
+        p.setAttribute("aria-pressed", isPin(t)); p.setAttribute("aria-label", (isPin(t) ? "Unpin " : "Pin ") + t.name);
+        p.addEventListener("click", function (e) {
+          e.stopPropagation(); togglePin(t);
+          p.setAttribute("aria-pressed", isPin(t)); p.setAttribute("aria-label", (isPin(t) ? "Unpin " : "Pin ") + t.name);
+        });
+        r.appendChild(p);
+        return r;
+      }
+      function navRow(h, p, fn) { var r = document.createElement("div"); r.className = "item trow"; r.appendChild(rowBtn(h, p, fn)); return r; }
+      function head(txt) { var h = document.createElement("h2"); h.className = "grp"; h.textContent = txt; return h; }
+      function drawMenu() {
+        var m = $("menuList"); m.innerHTML = "";
+        if (PINS.length) { m.appendChild(head("Pinned")); PINS.forEach(function (n) { m.appendChild(toolRow(tool(n))); }); m.appendChild(head("Menu")); }
+        m.appendChild(navRow("Tools", "Converters, finance, maths, everyday and health tools", function () { $("toolSearch").value = ""; drawTools(); open("scTools"); }));
+        m.appendChild(navRow("History", "Past calculations", function () { drawHist(); open("scHist"); }));
+        m.appendChild(navRow("Settings", tool("Settings").sub, function () { renderTool(tool("Settings")); }));
+        m.appendChild(navRow("Help", "How to use the calculator", function () { renderTool(tool("Help and about")); }));
+      }
+      function drawTools() {
+        var q = $("toolSearch").value.trim().toLowerCase(), L = $("toolsList"), any = false;
+        L.innerHTML = "";
+        ["Basic", "Finance", "Maths", "Converters", "Daily", "Health"].forEach(function (g) {
+          var ts = TOOLS.filter(function (t) { return (t.grp || GRP[t.name]) === g && (!q || (t.name + " " + t.sub + " " + (t.kw || "")).toLowerCase().indexOf(q) >= 0); });
+          if (!ts.length) return;
+          any = true; L.appendChild(head(g));
+          ts.forEach(function (t) { L.appendChild(toolRow(t)); });
+        });
+        $("toolsNone").style.display = any ? "none" : "";
+      }
+      $("toolSearch").addEventListener("input", drawTools);
+      drawMenu();
+      $("btnMenu").addEventListener("click", function () { drawMenu(); open("scMenu"); });
+      /* offline shell for app packaging: only over https, failures ignored */
+      try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {}); } catch (e) {}
+    </script>
+  </body>
+</html>
